@@ -76,8 +76,8 @@ test("the image is the Node 24 base with the pinned pi and host tools", async ()
   assert.match(dockerfile, /^FROM mcr\.microsoft\.com\/devcontainers\/javascript-node:24-bookworm$/m);
   assert.match(dockerfile, /test "\$\(node --version \| cut -d\. -f1\)" = "v24"/);
 
-  assert.match(dockerfile, /@earendil-works\/pi-coding-agent@1\.5\.0/);
-  assert.match(dockerfile, /test "\$\(pi --version\)" = "1\.5\.0"/);
+  assert.match(dockerfile, /@earendil-works\/pi-coding-agent@1\.5\.2/);
+  assert.match(dockerfile, /test "\$\(pi --version\)" = "1\.5\.2"/);
 
   assert.match(dockerfile, /CLOUDFLARED_VERSION=2026\.10\.5/);
   // Cloudflare publishes a `.deb` per architecture and no shared manifest, so
@@ -179,7 +179,7 @@ test("postCreate seeds .env, runs the suite, checks versions and installs the sh
   assert.match(script, /node_major/);
   assert.match(script, /v24/);
   assert.match(script, /pi_version/);
-  assert.match(script, /1\.5\.0/);
+  assert.match(script, /1\.5\.2/);
   assert.match(script, /gh 2\.103\.2 is required/);
   assert.match(script, /cloudflared 2026\.10\.5/);
   assert.match(script, /git config --global user\.email/);

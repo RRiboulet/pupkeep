@@ -30,7 +30,7 @@ Durable is explicitly experimental; every dependency is pinned.
 | Tailscale | free personal plan, 2026-10-28 | Stable private tailnet access; HTTP. No Serve/Funnel control **found** in the Android app 1.104.2 (P0-03: feature-label scan of the installed APK plus an exit-node/`ExitNodeOption` cross-check, not a protocol-level test), so Tailscale stays HTTP. |
 | Termux | current F-Droid packages | Node 24/26, `cloudflared`, `termux-api`, `termux-wake-lock`, Termux:Boot, `termux-services` |
 | `my-agent-setup` | tag `v1.11.0` | Shared pi coding-agent extensions and skills for development |
-| pi coding agent | `1.5.0` | Development environment only |
+| pi coding agent | `1.5.2` | Development environment only |
 | `RRiboulet/pidabl` | — | **Not used.** The embedded-rootfs Android route was rejected. |
 
 Sources that conflict or need confirmation are called out as **spike** or
@@ -419,7 +419,7 @@ No `android/`, no `bootstrap/`, no `rootfs`, no Gradle, no APK.
   separate `.deb` for each and no shared manifest. The phone uses the arm64
   release through the Termux wrapper (§6.7); this is the devcontainer's copy,
   and it has to build on a laptop and on an arm64 host alike.
-- **pi coding agent `1.5.0`**, pin exact. The Dockerfile installs it globally
+- **pi coding agent `1.5.2`**, pin exact. The Dockerfile installs it globally
   and asserts `pi --version` at build time.
 - The shared package (`my-agent-setup`) is **not** declared in this repo's
   `.pi/settings.json`: when pupkeep sits inside a workspace that already loads
@@ -442,7 +442,7 @@ No Android SDK, JDK, Gradle or NDK.
 - `npm ci`.
 - `tsc --noEmit`.
 - `node --test` (empty or smoke at first).
-- Check Node major 24, pi `1.5.0`, cloudflared `2026.10.5`, and
+- Check Node major 24, pi `1.5.2`, cloudflared `2026.10.5`, and
   `sqlite3`/`rclone`/`tmux`/`gh`/`jq`/`openssl`/`age`/`expect`/`tar`.
 - Print: `npm start -- --access local --data /tmp/pupkeep-dev`.
 - Do not clobber pi settings, `.env`, `~/.pupkeep`.
@@ -2044,7 +2044,7 @@ that the partner is reached out-of-app is gated on P0-10.
 
 - [ ] **P1-01** Repo scaffold: directories, `README`, `AGENTS`, `LICENSE`,
       `NOTICE`, `.gitignore`, `.env.example`.
-- [x] **P1-02** Devcontainer: Node 24 (the phone runs 26 — see P1-03's decision), pi `1.5.0`, shared package pin (installed **locally** in the image or `postCreate` — never declared in this repo's `.pi/settings.json`, which duplicates the enclosing workspace's extensions and breaks subagent startup), persistent
+- [x] **P1-02** Devcontainer: Node 24 (the phone runs 26 — see P1-03's decision), pi `1.5.2`, shared package pin (installed **locally** in the image or `postCreate` — never declared in this repo's `.pi/settings.json`, which duplicates the enclosing workspace's extensions and breaks subagent startup), persistent
       pi volume, `cloudflared`, `sqlite3`, `tmux`, `gh`, `jq`, `rclone`, port
       8787, `postCreate`, `tsc --noEmit`. Verify the
       `javascript-node:24-bookworm` tag and the shared package/pi compatibility
@@ -2054,7 +2054,7 @@ that the partner is reached out-of-app is gated on P0-10.
       features and apt `age expect ca-certificates curl git jq openssl ripgrep
       rclone sqlite3 tar tmux unzip`; cloudflared `2026.10.5` is installed
       from Cloudflare's per-architecture `.deb` (amd64 and arm64) with a pinned
-      SHA-256 for each; pi `1.5.0` is installed
+      SHA-256 for each; pi `1.5.2` is installed
       globally and asserted. Compose mounts the repo at `/workspace` and the
       named `pupkeep-pi-config` volume at `/home/vscode/.pi`; `postCreate.sh`
       seeds `.env` only when absent, runs `npm ci`, `npm run typecheck` and

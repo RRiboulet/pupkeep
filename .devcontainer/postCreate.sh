@@ -108,8 +108,8 @@ if [ "$node_major" != "v24" ]; then
 fi
 
 pi_version="$(pi --version)"
-if [ "$pi_version" != "1.5.0" ]; then
-  echo "pi 1.5.0 is required; found ${pi_version}" >&2
+if [ "$pi_version" != "1.5.2" ]; then
+  echo "pi 1.5.2 is required; found ${pi_version}" >&2
   exit 1
 fi
 
