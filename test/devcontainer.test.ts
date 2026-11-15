@@ -79,7 +79,15 @@ test("the image is the Node 24 base with the pinned pi and host tools", async ()
   assert.match(dockerfile, /@earendil-works\/pi-coding-agent@1\.5\.0/);
   assert.match(dockerfile, /test "\$\(pi --version\)" = "1\.5\.0"/);
   assert.match(dockerfile, /COPY \.devcontainer\/pi-agent-setup\.version \/tmp\/pi-agent-setup\.version/);
-  assert.match(dockerfile, /ARG PI_AGENT_SETUP_TAG=v1\.12\.0/);
+  // Read the pin instead of restating it: a version bump is a two-file change
+  // (version file plus ARG), and hardcoding the number here would make it three
+  // while the failing test said nothing about the package itself.
+  const pin = (await read(".devcontainer/pi-agent-setup.version")).trim();
+  assert.match(pin, /^v\d+\.\d+\.\d+$/, "the pin must be a release tag");
+  assert.ok(
+    dockerfile.includes(`ARG PI_AGENT_SETUP_TAG=${pin}`),
+    `Dockerfile ARG PI_AGENT_SETUP_TAG must equal ${pin}`,
+  );
   assert.match(dockerfile, /^ENV PI_AGENT_SETUP_TAG=\$\{PI_AGENT_SETUP_TAG\}$/m);
   assert.match(dockerfile, /^LABEL org\.rriboulet\.pi-package="\$\{PI_AGENT_SETUP_TAG\}"$/m);
 

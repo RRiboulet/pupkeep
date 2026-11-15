@@ -81,6 +81,8 @@ and records it in the container's own agent settings; declaring it here as well
 would load every extension twice — the first attempt did exactly that and
 subagents launched in this directory died with a duplicate-flag error at startup.
 
+The pin tracks the latest `my-agent-setup` release (currently `v1.13.0`); a
+new tag there is followed by a bump here, not by letting the image fall behind.
 To bump the package: change `.devcontainer/pi-agent-setup.version`, change the
 `ARG PI_AGENT_SETUP_TAG=` line in the Dockerfile, run
 `sh .devcontainer/check-pi-agent-setup.sh`, then `devc rebuild pupkeep`. The
