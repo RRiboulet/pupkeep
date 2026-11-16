@@ -82,10 +82,17 @@ RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
     && rm -f /tmp/cloudflared.deb \
     && cloudflared --version
 
-# The pi coding agent, exact. The enclosing workspace tracks @latest, but this
-# repo pins 1.5.0 (PLAN §5.1) and the devcontainer is the enforcement point.
-RUN npm install -g --no-audit --no-fund @earendil-works/pi-coding-agent@1.5.0 \
-    && test "$(pi --version)" = "1.5.0"
+# The pi coding agent, tracking npm's `latest` dist-tag instead of an exact
+# version (PLAN §5.1). The devcontainer is its only consumer — the phone runs Pi
+# Durable, not the coding agent — so an exact pin here only bought a manual bump
+# on every upstream release. A rebuild may therefore pick up a newer agent; the
+# floor this repo is verified against is enforced instead, here at build time (a
+# `sort -V -C` line fails when `latest` installed something older) and again in
+# postCreate against the running image. `pi --version` also puts the resolved
+# version in the build log.
+RUN npm install -g --no-audit --no-fund @earendil-works/pi-coding-agent@latest \
+    && pi --version \
+    && printf '1.5.2\n%s\n' "$(pi --version)" | sort -V -C
 
 # The shared pi package (extensions + skills), baked at a pinned tag. The tag is
 # recorded once in .devcontainer/pi-agent-setup.version; the build fails if this

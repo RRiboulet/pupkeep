@@ -30,7 +30,7 @@ Durable is explicitly experimental; every dependency is pinned.
 | Tailscale | free personal plan, 2026-10-28 | Stable private tailnet access; HTTP. No Serve/Funnel control **found** in the Android app 1.104.2 (P0-03: feature-label scan of the installed APK plus an exit-node/`ExitNodeOption` cross-check, not a protocol-level test), so Tailscale stays HTTP. |
 | Termux | current F-Droid packages | Node 24/26, `cloudflared`, `termux-api`, `termux-wake-lock`, Termux:Boot, `termux-services` |
 | `my-agent-setup` | tag `v1.11.0` | Shared pi coding-agent extensions and skills for development |
-| pi coding agent | `1.5.0` | Development environment only |
+| pi coding agent | npm tag `latest` (`1.5.2` when this was written) | Development environment only |
 | `RRiboulet/pidabl` | — | **Not used.** The embedded-rootfs Android route was rejected. |
 
 Sources that conflict or need confirmation are called out as **spike** or
@@ -419,8 +419,15 @@ No `android/`, no `bootstrap/`, no `rootfs`, no Gradle, no APK.
   separate `.deb` for each and no shared manifest. The phone uses the arm64
   release through the Termux wrapper (§6.7); this is the devcontainer's copy,
   and it has to build on a laptop and on an arm64 host alike.
-- **pi coding agent `1.5.0`**, pin exact. The Dockerfile installs it globally
-  and asserts `pi --version` at build time.
+- **pi coding agent**, installed from npm's `latest` dist-tag (it was `1.5.2`
+  when this changed), not an exact version. It is dev-only tooling — the phone
+  runs Pi Durable, not the coding agent — so an exact pin there only bought a
+  manual bump on every upstream release, and the enclosing workspace tracks
+  `@latest` too. The cost of that choice is a rebuild that may pick up a newer
+  agent than the checkout was tested against; the floor is enforced instead,
+  and it is `1.5.2`: the Dockerfile fails the build when `latest` resolves to
+  something older, `postCreate` fails on a running image that carries one, and
+  both print the version. A future floor bump is the one-line edit.
 - The shared package (`my-agent-setup`) is **not** declared in this repo's
   `.pi/settings.json`: when pupkeep sits inside a workspace that already loads
   those extensions, a second declaration loads every extension twice and
@@ -442,7 +449,8 @@ No Android SDK, JDK, Gradle or NDK.
 - `npm ci`.
 - `tsc --noEmit`.
 - `node --test` (empty or smoke at first).
-- Check Node major 24, pi `1.5.0`, cloudflared `2026.10.5`, and
+- Check Node major 24, pi `1.5.2` or newer (the image installs `latest`),
+  cloudflared `2026.10.5`, and
   `sqlite3`/`rclone`/`tmux`/`gh`/`jq`/`openssl`/`age`/`expect`/`tar`.
 - Print: `npm start -- --access local --data /tmp/pupkeep-dev`.
 - Do not clobber pi settings, `.env`, `~/.pupkeep`.

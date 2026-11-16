@@ -30,7 +30,8 @@ code is copied.
 
 ## Pi coding agent
 
-- Package: `@earendil-works/pi-coding-agent@1.4.0`
+- Package: `@earendil-works/pi-coding-agent`, npm tag `latest` (version checked:
+  `1.5.2`)
 - Licence: MIT
 - Use: development environment only. The phone runtime does not need the coding
   agent; it uses Pi Durable and Pi AI directly.

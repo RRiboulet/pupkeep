@@ -140,9 +140,13 @@ if [ "$node_major" != "v24" ]; then
   exit 1
 fi
 
+# The image installs the coding agent from npm's `latest` dist-tag (PLAN
+# §5.1), so this is a floor, not an equality: the container must not carry a
+# CLI older than the one this repo is verified against, and a newer one is
+# expected. `sort -V -C` succeeds when the two versions arrive in order.
 pi_version="$(pi --version)"
-if [ "$pi_version" != "1.5.0" ]; then
-  echo "pi 1.5.0 is required; found ${pi_version}" >&2
+if ! printf '1.5.2\n%s\n' "$pi_version" | sort -V -C; then
+  echo "pi 1.5.2 or newer is required; found ${pi_version} (rebuild the image)" >&2
   exit 1
 fi
 

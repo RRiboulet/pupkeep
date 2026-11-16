@@ -71,13 +71,17 @@ test("compose mounts the repo and a persistent, explicitly named pi-config volum
   assert.doesNotMatch(compose, /"0\.0\.0\.0:8787:8787"/, "8787 must never be published on every host interface");
 });
 
-test("the image is the Node 24 base with the pinned pi and host tools", async () => {
+test("the image is the Node 24 base with the pi coding agent and host tools", async () => {
   const dockerfile = await read(".devcontainer/Dockerfile");
   assert.match(dockerfile, /^FROM mcr\.microsoft\.com\/devcontainers\/javascript-node:24-bookworm$/m);
   assert.match(dockerfile, /test "\$\(node --version \| cut -d\. -f1\)" = "v24"/);
 
-  assert.match(dockerfile, /@earendil-works\/pi-coding-agent@1\.5\.0/);
-  assert.match(dockerfile, /test "\$\(pi --version\)" = "1\.5\.0"/);
+  assert.match(dockerfile, /@earendil-works\/pi-coding-agent@latest/);
+  // The coding agent tracks npm's `latest` dist-tag (PLAN §5.1); only a floor is
+  // asserted, so a rebuild may legitimately carry a newer release.
+  assert.doesNotMatch(dockerfile, /pi-coding-agent@\d/);
+  assert.match(dockerfile, /&& pi --version/);
+  assert.match(dockerfile, /printf '1\.5\.2\\n%s\\n' "\$\(pi --version\)" \| sort -V -C/);
   assert.match(dockerfile, /COPY \.devcontainer\/pi-agent-setup\.version \/tmp\/pi-agent-setup\.version/);
   // The tag is read from the pin file instead of being repeated here. A third
   // hard-coded copy turned every bump into a test edit that failed for a reason
@@ -194,7 +198,8 @@ test("postCreate seeds .env, runs the suite, checks versions and declares the ba
   assert.match(script, /node_major/);
   assert.match(script, /v24/);
   assert.match(script, /pi_version/);
-  assert.match(script, /1\.5\.0/);
+  assert.match(script, /1\.5\.2 or newer is required/);
+  assert.match(script, /sort -V -C/);
   assert.match(script, /gh 2\.103\.2 is required/);
   assert.match(script, /cloudflared 2026\.10\.5/);
   assert.match(script, /git config --global user\.email/);

@@ -96,8 +96,10 @@ under `/opt/pi-packages/my-agent-setup`, and `postCreate.sh` declares that baked
 path in the container's own agent settings. Declaring it in `.pi/settings.json`
 as well would make every extension load twice — the first version of this repo
 did, and subagents launched in this directory failed at startup with
-`Flag "--attach-subagent" conflicts with …`. The pi runtime the plan pins is
-`1.5.0`, enforced by the devcontainer (P1-02) rather than by a file here.
+`Flag "--attach-subagent" conflicts with …`. The pi coding agent the devcontainer
+installs tracks npm's `latest` dist-tag (1.5.2 when this was written) and
+`postCreate` refuses anything older than 1.5.2; the devcontainer (P1-02) is the
+enforcement point rather than a file here.
 
 **The development agent is not the product agent, and they must never be
 confused.** The pi coding agent used to build this repo has shell, file and web
@@ -116,8 +118,8 @@ single major that would make one of the two environments non-conforming.
 
 `.devcontainer/` builds from
 `mcr.microsoft.com/devcontainers/javascript-node:24-bookworm` and installs Node
-24, pi coding agent `1.5.0`, sqlite3, cloudflared, rclone, tmux, gh, jq, age,
-expect and the rest of the host tooling. Open the repo with the Dev Containers
+24, pi coding agent (npm `latest`, 1.5.2 or newer), sqlite3, cloudflared,
+rclone, tmux, gh, jq, age, expect and the rest of the host tooling. Open the repo with the Dev Containers
 extension; `postCreate.sh` runs `npm ci`, installs the Chromium the render checks
 drive, then `npm run typecheck` and `npm test`, and seeds `.env` only when it is
 absent.
