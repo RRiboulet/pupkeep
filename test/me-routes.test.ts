@@ -31,6 +31,10 @@ import { join } from "node:path";
 
 const MEMBER_CREATED_AT = "2025-01-01T00:00:00.000Z";
 const SESSION_EXPIRES_AT = "2099-01-01T00:00:00.000Z";
+// The test's clock is the `now` handed to `startApp` below. Sessions idle-expire
+// (SESSION_IDLE_MS), so the crafted partner row must have been seen recently or
+// `Auth` correctly treats it as a dead device.
+const SESSION_LAST_SEEN_AT = "2026-11-27T09:00:00.000Z";
 
 interface Fixture {
   url: string;
@@ -58,7 +62,14 @@ async function startMeApp(): Promise<Fixture> {
         role: "member",
         displayName: "Sam",
         createdAt: MEMBER_CREATED_AT,
-        sessions: [{ tokenHash: hashToken(partnerToken), createdAt: MEMBER_CREATED_AT, expiresAt: SESSION_EXPIRES_AT }],
+        sessions: [
+          {
+            tokenHash: hashToken(partnerToken),
+            createdAt: MEMBER_CREATED_AT,
+            lastSeenAt: SESSION_LAST_SEEN_AT,
+            expiresAt: SESSION_EXPIRES_AT,
+          },
+        ],
       },
     ],
   }));
