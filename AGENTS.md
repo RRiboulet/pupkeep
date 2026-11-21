@@ -162,6 +162,9 @@ passed; `v0.1.0` did.
 ```bash
 npm ci
 npm run typecheck      # tsc --noEmit; only erasable syntax, so node strips it
+npm run check:comments # a comment that announces a dodge must name an owner and
+                       # an expiry; docs/experiments/comment-discipline.md is the
+                       # experiment, its baseline is in scripts/
 npm test               # node --test runs the TypeScript directly
 npx playwright install --with-deps chromium
                        # once per container: the browser-render checks skip

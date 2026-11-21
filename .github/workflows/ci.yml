@@ -53,5 +53,12 @@ jobs:
       - name: Typecheck (erasable syntax only)
         run: npm run typecheck
 
+      # The comment-discipline experiment (docs/experiments/comment-discipline.md).
+      # The suite runs the same gate, so this step is not the only enforcement;
+      # it is the one that fails *named* comments instead of a test title, and it
+      # is where the expiry clock is checked against the real date.
+      - name: Comment discipline (a declared dodge is owned and expiring)
+        run: npm run check:comments
+
       - name: Test (node --test, real SQLite on a temp directory)
         run: npm test

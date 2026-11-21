@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "method": "scripts/comment-discipline.ts",
+  "recordedAt": "2026-11-21",
+  "entries": [
+    {
+      "file": "src/launcher/main.ts",
+      "line": 33,
+      "textSha": "ab4750669a6c2ebc72488db63575944ebaf95ec16450dc3d36e04e2be97fe071"
+    },
+    {
+      "file": "src/server/app.ts",
+      "line": 264,
+      "textSha": "66dd2b14fcbe93863e71927f16a19a3892db3d0ed3c4ee057bd8b2ae46607c8a"
+    },
+    {
+      "file": "src/server/domain/approvals.ts",
+      "line": 273,
+      "textSha": "80dd144604504fb3a9cab674bba1c4dba69a10aef3aa8d8c148e72c4f6aef872"
+    },
+    {
+      "file": "src/server/domain/calendar.ts",
+      "line": 286,
+      "textSha": "8731181363c3e0658dafacd6af80044eb26b1366fdcbc85ed4867f4d4351c60e"
+    },
+    {
+      "file": "src/server/domain/feeding.ts",
+      "line": 303,
+      "textSha": "66d568e237bca213574eec608679a3234c55bac5e05d162a22e019348f130b3d"
+    },
+    {
+      "file": "src/server/domain/feeding.ts",
+      "line": 350,
+      "textSha": "feeffb25ae7789fcec64ecd8a17b50438a5559279e2fe442bbf182c5f23fd2e3"
+    },
+    {
+      "file": "src/server/domain/feeding.ts",
+      "line": 452,
+      "textSha": "81c1f5935dcbb0baf42392c152dda097a0ec04916f37e515449f125335cae543"
+    },
+    {
+      "file": "src/server/domain/growth.ts",
+      "line": 163,
+      "textSha": "bae6ebec6b3b09d1757960abe38e4d3eb54cbcee403b9c8f1664fe92c26e1973"
+    },
+    {
+      "file": "src/server/domain/showers.ts",
+      "line": 143,
+      "textSha": "bae6ebec6b3b09d1757960abe38e4d3eb54cbcee403b9c8f1664fe92c26e1973"
+    },
+    {
+      "file": "src/server/domain/training.ts",
+      "line": 238,
+      "textSha": "9c3ab13e4ff4940ab6d801f19c71fbb9e3429869efebdb2647e6977bc2750aff"
+    },
+    {
+      "file": "src/server/domain/walks.ts",
+      "line": 157,
+      "textSha": "343c5ea5235d3240b66c09784fb97629cf75ee29bb4b9134f86712d1de57a581"
+    },
+    {
+      "file": "src/server/reminders/appointment-reminder.ts",
+      "line": 144,
+      "textSha": "4654939d9194c03b736d9c3e6990b949de6388db0b32642cf2103648506e18f0"
+    },
+    {
+      "file": "src/server/reminders/schedule.ts",
+      "line": 153,
+      "textSha": "5f5795c528e894984c8af443b0eb1f40a54c7c2a33534144af1f7e97dc737910"
+    }
+  ]
+}

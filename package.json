@@ -12,6 +12,7 @@
     "start": "node --env-file-if-exists=.env bin/pupkeep.js",
     "test": "node --test \"test/**/*.test.ts\" \"test/**/*.test.js\"",
     "typecheck": "tsc --noEmit",
+    "check:comments": "node scripts/comment-discipline.ts",
     "backup": "node scripts/backup.ts",
     "restore": "node scripts/restore.ts",
     "measure:growth": "node scripts/measure-growth.ts"

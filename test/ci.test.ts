@@ -66,3 +66,17 @@ test("npm test is the Node test runner over the suite files, so CI runs the same
     );
   }
 });
+
+test("the comment gate runs in CI before the suite, and its script is the one the manifest names", async () => {
+  const workflow = await readFile(workflowPath, "utf8");
+  const manifest = JSON.parse(await readFile(packagePath, "utf8")) as { scripts: Record<string, string> };
+  // docs/experiments/comment-discipline.md is a time-boxed experiment. If it is
+  // ever removed, this test goes with the step in the same change — what it
+  // stops is the step quietly disappearing while the document still claims a
+  // check is enforced.
+  assert.equal(manifest.scripts["check:comments"], "node scripts/comment-discipline.ts");
+  assert.match(workflow, /^\s+run: npm run check:comments$/m);
+  const gate = workflow.indexOf("run: npm run check:comments");
+  const suite = workflow.indexOf("run: npm test");
+  assert.ok(gate !== -1 && suite !== -1 && gate < suite, "the comment gate must run before the suite");
+});

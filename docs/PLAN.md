@@ -370,6 +370,9 @@ pupkeep/
 │   ├── termux-boot.sh       # Termux:Boot entry: wake lock, sshd, exec launcher
 │   ├── termux-sshd.sh       # on-demand sshd, tailnet address re-resolved
 │   ├── termux-tunnel.sh     # supervised operator tunnel (opt-in, not the product path)
+│   ├── comment-discipline.ts  # `npm run check:comments` (the comment experiment)
+│   ├── comment-policy.ts      # the declaration rule and the shrink-only baseline
+│   ├── comment-scan.ts        # the comment lexer, ported from the audit
 │   ├── backup.ts
 │   └── restore.ts
 ├── test/
@@ -383,6 +386,8 @@ pupkeep/
 │   ├── backup-drill.md              # P5-02's drill and its findings
 │   ├── data-growth.md               # P5-07's measurements
 │   ├── DEPLOY.md                    # P5-08's deploy notes for both targets
+│   ├── experiments/
+│   │   └── comment-discipline.md    # the comment experiment: design, baseline, win/loss
 │   └── TODO-GUIDE.md          # how to pick the next task
 ├── CHANGELOG.md               # the release record (P5-08)
 ├── docker-compose.yml         # VPS fallback: loopback publish, /data volume
