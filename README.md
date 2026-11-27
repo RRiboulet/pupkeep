@@ -107,13 +107,14 @@ the VPS fallback. No `android/`, no rootfs, no Gradle.
 ## Development tooling
 
 **No pi package is declared in this repo on purpose.** The devcontainer image
-bakes `my-agent-setup` at the tag in `.devcontainer/pi-agent-setup.version`
-under `/opt/pi-packages/my-agent-setup`, and `postCreate.sh` declares that baked
-path in the container's own agent settings. Declaring it in `.pi/settings.json`
+bakes the `my-agent-setup` release resolved from
+`.devcontainer/pi-agent-setup.version` under `/opt/pi-packages/my-agent-setup`,
+and `postCreate.sh` declares that baked path in the container's own agent
+settings. Declaring it in `.pi/settings.json`
 as well would make every extension load twice — the first version of this repo
 did, and subagents launched in this directory failed at startup with
 `Flag "--attach-subagent" conflicts with …`. The pi runtime the plan pins is
-`1.5.0`, enforced by the devcontainer (P1-02) rather than by a file here.
+`1.7.0`, enforced by the devcontainer (P1-02) rather than by a file here.
 
 **The development agent is not the product agent, and they must never be
 confused.** The pi coding agent used to build this repo has shell, file and web
@@ -132,7 +133,7 @@ single major that would make one of the two environments non-conforming.
 
 `.devcontainer/` builds from
 `mcr.microsoft.com/devcontainers/javascript-node:24-bookworm` and installs Node
-24, pi coding agent `1.5.0`, sqlite3, cloudflared, rclone, tmux, gh, jq, age,
+24, pi coding agent `1.7.0`, sqlite3, cloudflared, rclone, tmux, gh, jq, age,
 expect and the rest of the host tooling. Open the repo with the Dev Containers
 extension; `postCreate.sh` runs `npm ci`, installs the Chromium the render checks
 drive, then `npm run typecheck` and `npm test`, and seeds `.env` only when it is
@@ -162,11 +163,15 @@ from a phone reaches the dev server without opening a port to the internet.
   its own architecture (amd64 or arm64), each pinned by SHA-256; the phone uses
   the arm64 release.
 - The development database is `/tmp/pupkeep-dev`, never the workspace mount.
-- The `my-agent-setup` package is baked into the image at `v1.14.0` and
-  declared in the container's personal pi settings; it is deliberately not
-  declared in `.pi/settings.json`, which would load every extension twice.
-  `sh .devcontainer/check-pi-agent-setup.sh` (also run by CI) fails when the
-  recorded pin, the Dockerfile and `postCreate` disagree.
+- The `my-agent-setup` package is baked into the image at the release
+  `.devcontainer/pi-agent-setup.version` selects — the policy is `latest`, which
+  `initializeCommand` resolves to the newest stable `vX.Y.Z` release before each
+  build (today `v2.1.2`) — and declared in the container's personal pi settings;
+  it is deliberately not declared in `.pi/settings.json`, which would load every
+  extension twice. `sh .devcontainer/check-pi-agent-setup.sh` (also run by CI)
+  fails when the resolver, the Dockerfile and `postCreate` disagree, and
+  `postCreate` fails when the running image carries a different release than the
+  checkout resolves.
 - Port 8787 is published on the host's loopback (`127.0.0.1:8787:8787`), which is
   what makes the dev server reachable from outside the container; `forwardPorts`
   alone does nothing headless. Reach it from a phone with `ssh -L

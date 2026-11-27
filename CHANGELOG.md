@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+Changed:
+
+- **The devcontainer tracks `my-agent-setup` at `latest`, and pi is `1.7.0`
+  (P1-02).** `.devcontainer/pi-agent-setup.version` holds a policy — an exact
+  `vX.Y.Z` or `latest` — and a new host `initializeCommand` step
+  (`.devcontainer/resolve-pi-agent-setup.sh`) resolves it before each build,
+  writing the ignored `.devcontainer/pi-agent-setup.resolved`. The Dockerfile
+  copies that stamp, so a new upstream release invalidates the cached clone
+  layer without `--no-cache`; a direct `docker build` without the initialize
+  step still resolves `latest` itself. Today the policy resolves to `v2.1.2`,
+  which retires the `review-triage` and `goal` extensions, drops `voice` and
+  `session-breakdown`, and adds the orchestrator delegation runtime — the
+  `review-triage.json` policy and `/voice` ssh template `postCreate.sh` still
+  seeds have no consumer at that release. pi moves 1.6.0 → `1.7.0` in the image,
+  `postCreate.sh`, CI and the guards, and `NOTICE.md` names 1.7.0 (it still said
+  1.4.0). **Not proven here:** no image has been built or booted at either new
+  version, and `my-agent-setup` `v2.1.2` pins pi `1.6.1` in its own devcontainer
+  because pi 1.7.0 changed `dist/core/client-identity.js` and broke the `btw`
+  extension's mirror gate; this change pairs 2.1.2 with 1.7.0 deliberately, so
+  that drift is unverified until a rebuild runs the suite.
+- **The devcontainer shares its pi auth and model catalogs with the host
+  (P1-02).** `.devcontainer/setup-shared-pi-state.sh` seeds
+  `~/.pi/shared-agent-state` on the host and `link-shared-pi-state.sh` symlinks
+  the auth and model-catalog files into the container's private `pi-config`
+  volume, so a login or a refreshed catalog is not repeated per container.
+  Sessions, settings and trust stay private to the volume.
+
 ## v0.1.1 — 2026-11-18
 
 Fixed:
