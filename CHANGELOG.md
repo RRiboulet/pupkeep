@@ -4,6 +4,25 @@
 
 Fixed:
 
+- **The encrypted archive no longer carries a live credential, and a restore now
+  needs a fresh owner mint.** `config.json` inside a bundle is the household's
+  identities and nothing that authenticates: `ownerTokenHash` is null, every
+  member's `sessions` is empty and `invites` is empty, built field by field rather
+  than by deleting keys from a copy so a credential added to `MemberRecord` later
+  is not carried into every archive until someone allows it. The reason is that
+  the passphrase deliberately leaves the backup host (PLAN §7.5), so whoever can
+  open an archive could otherwise sign in as a caregiver — and since a restore
+  usually lands on a new origin, an old owner link or cookie would hand out trust
+  minted for an address the household no longer uses (R7, P5-02 and P6). `restore`
+  refuses a pre-scrub archive before touching the data directory, naming what it
+  found; a restored copy prints that nobody can sign in until an owner token is
+  minted, which the next launcher start does (`owner-link.txt`, 0600) and
+  `--reissue-owner` does explicitly. Cookies and sessions from before the restore
+  are dead; push subscriptions still ride in `push.json`, which is the deliberate
+  exception that lets them survive. The drills in `docs/backup-drill.md` predate
+  the scrub, and that file marks which of their observations no longer reproduce;
+  a full drill of a scrubbed archive is still open.
+
 - **The devcontainer pins pi 1.7.0, resolves my-agent-setup at build time, and
   shares the agent's auth/model state with the host (P1-02).** The image
   installs `@earendil-works/pi-coding-agent@1.7.0` and asserts it, and
@@ -17,6 +36,7 @@ Fixed:
   `models-store.json`, `models.json`) live in a `~/.pi/shared-agent-state` mount
   shared with the host and sibling devcontainers, while sessions, settings and
   trust stay in the container's own private volume.
+
 ## v0.1.1 — 2026-11-18
 
 Fixed:
