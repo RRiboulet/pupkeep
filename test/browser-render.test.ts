@@ -61,7 +61,10 @@ const SCREENS: Readonly<Record<string, RegExp>> = {
   // `completeSetup` names this fixture's puppy Biscuit.
   pup: /^Biscuit$/,
   agent: /^Agent$/,
-  notifications: /^Notifications$/,
+  // The h1 carries the unread badge ("N unread"), so a household whose overdue
+  // meal reminder landed before the paint reads "Notifications1". The digits
+  // are the badge, not the heading.
+  notifications: /^Notifications\d*$/,
   settings: /^Settings$/,
 };
 
