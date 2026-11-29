@@ -1,0 +1,22 @@
+# The sampler's schedule (P6-10): every 10 minutes, starting 2 minutes after
+# boot. Ten minutes over 7 days is about a thousand lines — small enough to read
+# whole, dense enough to see a daily rhythm. The hand-installed timer on the box
+# already ran at this cadence and this unit replaces it at the same one.
+#
+# OnBootSec also gives the run one line per reboot, which is how the log shows
+# Oracle restarted the instance (P6-10's reclamation question; note the
+# reclamation metric itself is Oracle-side — this sampler only records the
+# box-side proxies, see deploy/README.md).
+
+[Unit]
+Description=Sample pupkeep box resources every 10 minutes (P6-10)
+Documentation=file:///srv/pupkeep/deploy/README.md
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+Persistent=true
+Unit=pupkeep-resource-sample.service
+
+[Install]
+WantedBy=timers.target
