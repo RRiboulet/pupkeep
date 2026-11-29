@@ -56,7 +56,9 @@ export const API_CACHE_CONTROL = "no-store";
  * is kept identical to `RESERVED` in `web/sw.js` — test/pwa.test.ts compares
  * the two, so they cannot drift apart. The whole namespace is reserved
  * (`/api`, `/api/…`, `/sse`, `/ssefoo`): no static file lives under either
- * prefix, and over-reserving a prefix costs nothing. */
+ * prefix, and over-reserving a prefix costs nothing. `/sse` is not a served
+ * route — the SSE endpoint is `/api/agent/events` — but the prefix stays
+ * reserved defensively, so no static file can ever claim it. */
 export const RESERVED_PREFIXES: readonly string[] = Object.freeze(["/api", "/sse"]);
 export const RESERVED_PATHS: readonly string[] = Object.freeze([]);
 

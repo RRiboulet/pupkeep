@@ -563,9 +563,12 @@ A drill against this build must expect:
   on; after a restore onto the new origin each device must subscribe again. This
   drill never exercised push after a restore, so read the earlier "subscriptions
   survive" as surviving *in the file*, not as delivering notifications.
-- **An archive written by the builds drilled above is refused.** It must be
+- **An archive written by the builds drilled above is refused — by `restore`
+  alone.** `restore` refuses it before touching the data directory; it must be
   rewritten by this build, or its `config.json` credentials removed by hand,
-  before `restore` accepts it.
+  before `restore` accepts it. `--rotate` neither refuses nor rewrites such a
+  legacy (pre-scrub) archive: it re-encrypts it as-is under the new passphrase,
+  credentials and all.
 
 Observations above that no longer reproduce, and why:
 
