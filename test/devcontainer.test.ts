@@ -219,6 +219,31 @@ test("postCreate seeds .env, runs the suite, checks versions and declares the ba
   assert.doesNotMatch(script, />>?\s*\.pi\/settings\.json/);
 });
 
+test("link-shared-pi-state.sh skips absent or empty shared state but still fails a partial one", async () => {
+  const script = await read(".devcontainer/link-shared-pi-state.sh");
+
+  // A hosted runner (and any fresh machine) has no shared pi state, and Docker
+  // creates a compose bind mount's host path when it is missing — so a
+  // hosted-runner build sees an existing but EMPTY /shared-pi-state. Both are
+  // nothing-to-link: announced and skipped with exit 0, because postCreate
+  // must be able to finish where there is nothing to link. This is what lets
+  // devcontainer.yml's hosted build pass again (red since P6-09).
+  assert.match(script, /if \[ ! -d "\$shared_dir" \]; then/);
+  assert.match(script, /"\$present" -eq 0 \]; then/);
+  assert.match(script, /nothing to link/);
+  assert.match(script, /skip\(\) \{\n\tnotice "\$1"\n\texit 0\n\}/);
+
+  // A PARTIALLY populated shared directory is a real misconfiguration — the
+  // host's setup-shared-pi-state.sh always seeds all three files — and must
+  // keep failing loudly instead of silently splitting the credential across
+  // two sources of truth.
+  assert.match(script, /missing shared file \$target/);
+
+  // The behavioral pin over both skip branches, the partial failure and the
+  // happy path lives in .devcontainer/shared-pi-state.test.sh, which the
+  // pi-agent-setup-pin workflow runs.
+});
+
 test("the dev environment keeps its database off the workspace mount and reads .env", async () => {
   const env = await read(".env.example");
   assert.match(env, /^PUPKEEP_DATA_DIR=\/tmp\/pupkeep-dev$/m);

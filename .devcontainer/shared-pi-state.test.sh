@@ -95,9 +95,47 @@ PI_CODING_AGENT_DIR="$container_agent" PI_SHARED_STATE_DIR="$container_shared" \
 	exit 1
 }
 
-if PI_CODING_AGENT_DIR="$container_agent" PI_SHARED_STATE_DIR="$tmp/missing-shared" \
+# A machine with no shared state at all — a hosted runner building the image,
+# or a fresh devcontainer before the host initialize step — is skipped, not
+# failed: linking is announced as a no-op and the private files stay private.
+skip_agent="$tmp/skip-agent"
+mkdir -p "$skip_agent"
+printf '%s\n' '{"private":true}' > "$skip_agent/auth.json"
+PI_CODING_AGENT_DIR="$skip_agent" PI_SHARED_STATE_DIR="$tmp/absent-shared" \
+	sh "$repo/.devcontainer/link-shared-pi-state.sh" > "$tmp/skip.out"
+grep -q 'nothing to link' "$tmp/skip.out" || {
+	echo 'the absent-shared-directory skip did not announce itself' >&2
+	exit 1
+}
+[ ! -L "$skip_agent/auth.json" ] || { echo 'the absent-dir skip linked the private credential' >&2; exit 1; }
+[ "$(cat "$skip_agent/auth.json")" = '{"private":true}' ] || {
+	echo 'the absent-dir skip changed the private credential' >&2
+	exit 1
+}
+
+# Docker creates a compose bind mount's host path when it is missing, so a
+# hosted runner sees an EXISTING but EMPTY shared directory — the same
+# nothing-to-link case, announced the same way.
+empty_agent="$tmp/empty-agent"
+mkdir -p "$empty_agent" "$tmp/empty-shared"
+printf '%s\n' '{"private":true}' > "$empty_agent/auth.json"
+PI_CODING_AGENT_DIR="$empty_agent" PI_SHARED_STATE_DIR="$tmp/empty-shared" \
+	sh "$repo/.devcontainer/link-shared-pi-state.sh" > "$tmp/empty.out"
+grep -q 'nothing to link' "$tmp/empty.out" || {
+	echo 'the empty-shared-directory skip did not announce itself' >&2
+	exit 1
+}
+[ ! -L "$empty_agent/auth.json" ] || { echo 'an empty shared directory was linked anyway' >&2; exit 1; }
+
+# A PARTIALLY populated shared directory is a real misconfiguration — the host
+# initialize step seeds all three files, so some-but-not-all means the volume
+# was broken — and must keep failing loudly.
+partial_agent="$tmp/partial-agent"
+mkdir -p "$partial_agent" "$tmp/partial-shared"
+printf '%s\n' '{}' > "$tmp/partial-shared/auth.json"
+if PI_CODING_AGENT_DIR="$partial_agent" PI_SHARED_STATE_DIR="$tmp/partial-shared" \
 	sh "$repo/.devcontainer/link-shared-pi-state.sh" >/dev/null 2>&1; then
-	echo 'container linking accepted a missing shared directory' >&2
+	echo 'container linking accepted a partially populated shared directory' >&2
 	exit 1
 fi
 
