@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+Added:
+
+- **The devcontainer adopts the agent kit and runs Mistral Vibe beside pi
+  (spec 2026-11-29, ticket 08).** `.devcontainer/` now vendors the canonical
+  resolve/version kit from `my-agent-setup`:
+  `resolve-agent-versions.sh` + its offline sh test replace
+  `resolve-pi-agent-setup.sh`, and the single `pi-agent-setup.version` policy
+  becomes four recorded subjects — `pi-cli` (npm), `mistral-vibe` (PyPI),
+  `my-agent-setup` (the pi package release, taking over the old
+  `pi-agent-setup.*` role), and the transitional `agent-setup-vibe`.
+  `initializeCommand` resolves them before every build and writes gitignored
+  `.resolved` records; the Dockerfile installs from the records and asserts
+  them at build time, so a moved pin or a moved "latest" invalidates the cached
+  layer instead of silently drifting.
+- **Both agent CLIs track latest through their records (spec R3), replacing
+  the hardcoded pi `1.7.0` pin.** The image gains the uv + `mistral-vibe`
+  layers: uv's official installer is relocated into `/usr/local/bin` and
+  `/opt/uv` so the `vscode` user — not the root build — sees the tools, and
+  the build asserts `vibe --version` against the record. `postCreate.sh`
+  fails loudly if the running image disagrees with any record.
+- **Vibe state is private to the project and never holds credentials (spec
+  R4/R5).** A new named `pupkeep-vibe-config` volume mounts at
+  `/home/vscode/.vibe` (`VIBE_HOME`), `MISTRAL_API_KEY` arrives through
+  `containerEnv` from the devc env file, and nothing is written to the image,
+  the repo or the volume. `postCreate.sh` seeds the volume idempotently
+  through the vendored `seed-vibe.sh` (+ its offline sh test): the 32 skills,
+  the routing snippet in `~/.vibe/AGENTS.md`, the `my-agent-vibe` plugin, the
+  R7 parent default `active_model = "zai-glm-5-3"` and trust for `/workspace`.
+- **The vibe-side source is recorded, transitional.** The `my-agent-setup`
+  *release* baked for pi does not carry the vibe work yet, so the seeding reads
+  the devc host's sibling `my-agent-setup` checkout (`vibe` branch tip,
+  recorded in `agent-setup-vibe.resolved`, mounted read-only at
+  `/agent-setup-vibe`), and `postCreate.sh` refuses to seed from any other
+  commit. The kit documents that this pin upgrades to a release tag once the
+  vibe work is released, at which point the mount is replaced by a baked
+  clone like the pi package.
+- `check-pi-agent-setup.sh` becomes `check-agent-versions.sh` (four subjects,
+  the same offline posture; it runs both kit sh suites), the CI pin workflow is
+  renamed `agent-versions-pin.yml`, and the devcontainer CI workflow's
+  in-container checks are record-based. pi's own flows — the shared-agent-state
+  mount, the baked package declaration, the theme, trust and model catalogue —
+  are untouched, and `test/devcontainer.test.ts` guards the new wiring the way
+  it guarded the old.
+
 ## v0.2.1 — 2026-11-29
 
 Fixed:

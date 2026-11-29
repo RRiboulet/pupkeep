@@ -1,8 +1,9 @@
 // Static guards for the devcontainer. Building a container in CI is a separate
 // concern; these tests catch the mistakes that are cheap to make and expensive
-// to notice later — a base tag that moved off Node 24, a pi version that drifted
-// from 1.7.0, a tool missing from the apt layer, a postCreate that re-declares
-// the shared package in the repo, or a dev database pointed at the 9p mount.
+// to notice later — a base tag that moved off Node 24, a CLI that drifted from
+// its recorded resolution, a tool missing from the apt layer, a postCreate
+// that re-declares the shared package in the repo, or a dev database pointed
+// at the 9p mount.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -31,7 +32,10 @@ test("devcontainer.json targets the repo mount, forwards 8787 and runs postCreat
   assert.equal(config.workspaceFolder, "/workspace");
   assert.equal(config.remoteUser, "vscode");
   assert.equal(config.postCreateCommand, "bash .devcontainer/postCreate.sh");
-  assert.equal(config.initializeCommand, "sh .devcontainer/setup-shared-pi-state.sh && sh .devcontainer/resolve-pi-agent-setup.sh");
+  assert.equal(
+    config.initializeCommand,
+    "sh .devcontainer/setup-shared-pi-state.sh && sh .devcontainer/resolve-agent-versions.sh",
+  );
   assert.deepEqual(config.forwardPorts, [8787]);
   assert.equal(config.containerEnv?.PUPKEEP_DATA_DIR, "/tmp/pupkeep-dev");
   assert.equal(config.containerEnv?.PUPKEEP_PORT, "8787");
@@ -40,6 +44,12 @@ test("devcontainer.json targets the repo mount, forwards 8787 and runs postCreat
   // to work. The publish itself is host-loopback only (tested below), which is
   // what keeps the wider bind inside the container's private namespace.
   assert.equal(config.containerEnv?.PUPKEEP_ACCESS, "lan");
+  // Vibe's state lives on this container's second private volume (tested
+  // below) and never holds credentials: Vibe reads provider keys from the
+  // process environment, so MISTRAL_API_KEY - not any file - is the only auth
+  // there is in here.
+  assert.equal(config.containerEnv?.VIBE_HOME, "/home/vscode/.vibe");
+  assert.equal(config.containerEnv?.MISTRAL_API_KEY, "${localEnv:MISTRAL_API_KEY}");
 
   const features = Object.entries(config.features ?? {});
   assert.ok(features.some(([feature]) => feature.includes("common-utils")));
@@ -57,7 +67,7 @@ test("devcontainer.json targets the repo mount, forwards 8787 and runs postCreat
   );
 });
 
-test("compose mounts the repo and a persistent, explicitly named pi-config volume", async () => {
+test("compose mounts the repo and persistent, explicitly named agent volumes", async () => {
   const compose = await read(".devcontainer/docker-compose.yml");
   assert.match(compose, /context: \.\./);
   assert.match(compose, /dockerfile: \.devcontainer\/Dockerfile/);
@@ -67,6 +77,21 @@ test("compose mounts the repo and a persistent, explicitly named pi-config volum
   assert.match(compose, /name: pupkeep-pi-config/);
   assert.match(compose, /user: vscode/);
 
+  // Vibe state is private to this container like pi state, with one
+  // deliberate difference: the volume never holds credentials (Vibe reads
+  // provider keys from the environment), so it carries config, sessions and
+  // trust only. The explicit name keeps a repo rename from pointing it at an
+  // empty volume.
+  assert.match(compose, /pupkeep-vibe-config:\/home\/vscode\/\.vibe/);
+  assert.match(compose, /name: pupkeep-vibe-config/);
+
+  // The transitional vibe-side source: the my-agent-setup release baked for
+  // pi does not carry the vibe work yet, so the seeding reads the devc host's
+  // my-agent-setup checkout, read-only, pinned to the tip recorded in
+  // agent-setup-vibe.resolved (postCreate refuses anything else). Retired in
+  // the same change that upgrades that pin to a release tag.
+  assert.match(compose, /\$\{HOME\}\/my-agent-setup:\/agent-setup-vibe:ro/);
+
   // Headless clients (the Dev Containers CLI, `docker compose`) never apply
   // devcontainer.json's `forwardPorts` — that is a VS Code client feature. The
   // port has to be published by Compose, and only on the host's loopback.
@@ -74,27 +99,45 @@ test("compose mounts the repo and a persistent, explicitly named pi-config volum
   assert.doesNotMatch(compose, /"0\.0\.0\.0:8787:8787"/, "8787 must never be published on every host interface");
 });
 
-test("the image is the Node 24 base with the pinned pi and host tools", async () => {
+test("the image is the Node 24 base with the recorded agent CLIs and host tools", async () => {
   const dockerfile = await read(".devcontainer/Dockerfile");
   assert.match(dockerfile, /^FROM mcr\.microsoft\.com\/devcontainers\/javascript-node:24-bookworm$/m);
   assert.match(dockerfile, /test "\$\(node --version \| cut -d\. -f1\)" = "v24"/);
 
-  assert.match(dockerfile, /@earendil-works\/pi-coding-agent@1\.7\.0/);
-  assert.match(dockerfile, /test "\$\(pi --version\)" = "1\.7\.0"/);
-  assert.match(dockerfile, /COPY \.devcontainer\/pi-agent-setup\.\* \/tmp\//);
-  // The policy is read from the pin file instead of being repeated here. The
-  // host initialize step resolves it to an exact release before the build; the
-  // generated stamp invalidates Docker's cached clone layer when a new release
-  // appears. The ARG, resolver wiring and postCreate comparison are guarded by
-  // check-pi-agent-setup.sh (also run by CI).
-  const pinnedTag = (await read(".devcontainer/pi-agent-setup.version")).trim();
+  // Both CLIs install from their recorded resolutions (spec 2026-11-29, R3:
+  // latest-tracking, resolved at build time and recorded). initializeCommand
+  // resolves .devcontainer/<subject>.version -> .resolved before the build;
+  // copying each pair invalidates the cached layer when either side moves.
+  assert.match(dockerfile, /COPY \.devcontainer\/pi-cli\.version \.devcontainer\/pi-cli\.resolved \/tmp\/agent-versions\/pi-cli\//);
+  assert.match(dockerfile, /npm install -g --no-audit --no-fund "@earendil-works\/pi-coding-agent@\$version"/);
+  assert.match(dockerfile, /test "\$\(pi --version\)" = "\$version"/);
+  assert.match(dockerfile, /COPY \.devcontainer\/mistral-vibe\.version \.devcontainer\/mistral-vibe\.resolved \/tmp\/agent-versions\/mistral-vibe\//);
+  // uv is relocated into /usr/local and /opt: this build runs as root, and the
+  // installer's $HOME defaults would leave the tools invisible to the vscode
+  // user the container actually runs as.
+  assert.match(dockerfile, /curl -LsSf https:\/\/astral\.sh\/uv\/install\.sh \| env UV_INSTALL_DIR=\/usr\/local\/bin UV_NO_MODIFY_PATH=1 sh/);
+  assert.match(dockerfile, /UV_TOOL_DIR=\/opt\/uv\/tools UV_TOOL_BIN_DIR=\/usr\/local\/bin UV_PYTHON_INSTALL_DIR=\/opt\/uv\/python/);
+  assert.match(dockerfile, /uv tool install --python 3\.14 "mistral-vibe==\$version"/);
+  assert.match(dockerfile, /test "\$\(vibe --version\)" = "vibe \$version"/);
+
+  // The pi package layer keeps its recorded-release shape. The policy is read
+  // from the version file instead of being repeated here. The host initialize
+  // step resolves it to an exact release before the build; the generated
+  // stamp invalidates Docker's cached clone layer when a new release appears.
+  // The ARG, resolver wiring and postCreate comparison are guarded by
+  // check-agent-versions.sh (also run by CI).
+  assert.match(dockerfile, /COPY \.devcontainer\/my-agent-setup\.\* \/tmp\//);
+  const pinnedTag = (await read(".devcontainer/my-agent-setup.version")).trim();
   assert.match(
     dockerfile,
-    new RegExp(`^ARG PI_AGENT_SETUP_TAG=${pinnedTag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"),
+    new RegExp(`^ARG MY_AGENT_SETUP_TAG=${pinnedTag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"),
   );
   assert.match(dockerfile, /git clone --depth 1 --branch "\$\{setup_tag\}"/);
-  assert.match(dockerfile, /^ENV PI_AGENT_SETUP_TAG=\$\{PI_AGENT_SETUP_TAG\}$/m);
-  assert.match(dockerfile, /^LABEL org\.rriboulet\.pi-package="\$\{PI_AGENT_SETUP_TAG\}"$/m);
+  assert.match(dockerfile, /^ENV MY_AGENT_SETUP_TAG=\$\{MY_AGENT_SETUP_TAG\}$/m);
+  assert.match(dockerfile, /^LABEL org\.rriboulet\.pi-package="\$\{MY_AGENT_SETUP_TAG\}"$/m);
+  // The vibe volume's mount point exists in the image owned by vscode, so a
+  // first-run volume copies up writable - the same discipline .pi follows.
+  assert.match(dockerfile, /mkdir -p \/home\/vscode\/\.pi\/agent \/home\/vscode\/\.pi\/gh \/home\/vscode\/\.vibe \/tmp\/pupkeep-dev/);
 
   assert.match(dockerfile, /CLOUDFLARED_VERSION=2026\.10\.5/);
   // Cloudflare publishes a `.deb` per architecture and no shared manifest, so
@@ -195,12 +238,17 @@ test("postCreate seeds .env, runs the suite, checks versions and declares the ba
 
   assert.match(script, /node_major/);
   assert.match(script, /v24/);
-  assert.match(script, /pi_version/);
-  assert.match(script, /1\.7\.0/);
+  // pi and vibe are checked against their recorded resolutions, not hardcoded
+  // numbers: the policy is latest-tracking, so the record is the only
+  // statement of what this container was built for.
+  assert.match(script, /pi-cli\.resolved/);
+  assert.match(script, /pi_expected/);
+  assert.match(script, /mistral-vibe\.resolved/);
+  assert.match(script, /vibe_version/);
   assert.match(script, /gh 2\.103\.2 is required/);
   assert.match(script, /cloudflared 2026\.10\.5/);
   assert.match(script, /git config --global user\.email/);
-  for (const tool of ["age", "expect", "gh", "jq", "openssl", "rclone", "rg", "sqlite3", "tar", "tmux"]) {
+  for (const tool of ["age", "expect", "gh", "jq", "openssl", "rclone", "rg", "sqlite3", "tar", "tmux", "uv", "vibe"]) {
     assert.match(script, new RegExp(`\\b${tool}\\b`), `postCreate does not check ${tool}`);
   }
 
@@ -208,8 +256,8 @@ test("postCreate seeds .env, runs the suite, checks versions and declares the ba
   // from the repo's .pi/settings.json — a project declaration would load the
   // same extensions twice (the P1-05 guard pins that from the other side).
   assert.match(script, /PI_PACKAGE=\/opt\/pi-packages\/my-agent-setup/);
-  assert.match(script, /pi-agent-setup\.version/);
-  assert.match(script, /pi-agent-setup\.resolved/);
+  assert.match(script, /my-agent-setup\.version/);
+  assert.match(script, /my-agent-setup\.resolved/);
   assert.match(script, /link-shared-pi-state\.sh/);
   assert.match(script, /EXPECTED_TAG=/);
   assert.match(script, /ACTUAL_TAG=/);
@@ -217,6 +265,27 @@ test("postCreate seeds .env, runs the suite, checks versions and declares the ba
   assert.doesNotMatch(script, /pi install[^\n]*git:github\.com\/RRiboulet\/my-agent-setup/);
   assert.doesNotMatch(script, /SHARED_PACKAGE_REF/);
   assert.doesNotMatch(script, />>?\s*\.pi\/settings\.json/);
+});
+
+test("postCreate seeds the vibe volume from the recorded vibe-side checkout", async () => {
+  const script = await read(".devcontainer/postCreate.sh");
+
+  // The vibe block mirrors the pi package block's discipline: the ownership
+  // repair before the first write, the recorded pin compared against the
+  // mounted checkout, and the seeding through the vendored kit script.
+  // Anything less would silently seed from whatever the host happens to have
+  // checked out.
+  assert.match(script, /VIBE_DIR="\$\{VIBE_HOME:-\/home\/vscode\/\.vibe\}"/);
+  assert.match(script, /sudo chown -R vscode:vscode "\$VIBE_DIR"/);
+  assert.match(script, /VIBE_SETUP=\/agent-setup-vibe/);
+  assert.match(script, /agent-setup-vibe\.resolved/);
+  assert.match(script, /VIBE_SETUP_EXPECTED=/);
+  assert.match(script, /VIBE_SETUP_ACTUAL=/);
+  assert.match(script, /git -C "\$VIBE_SETUP" rev-parse HEAD/);
+  // The checkout must carry the vibe work: the release baked for pi does not.
+  assert.match(script, /vibe-plugin/);
+  assert.match(script, /install\.sh/);
+  assert.match(script, /seed-vibe\.sh" "\$VIBE_SETUP" "\$VIBE_DIR"/);
 });
 
 test("link-shared-pi-state.sh skips absent or empty shared state but still fails a partial one", async () => {
@@ -241,7 +310,7 @@ test("link-shared-pi-state.sh skips absent or empty shared state but still fails
 
   // The behavioral pin over both skip branches, the partial failure and the
   // happy path lives in .devcontainer/shared-pi-state.test.sh, which the
-  // pi-agent-setup-pin workflow runs.
+  // agent-versions-pin workflow runs.
 });
 
 test("the dev environment keeps its database off the workspace mount and reads .env", async () => {

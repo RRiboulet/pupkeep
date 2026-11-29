@@ -53,6 +53,13 @@ jobs:
           restore-keys: |
             devcontainer-${{ runner.os }}-
 
+      # Transitional (ticket 08, spec 2026-11-29): this job builds the image
+      # through initializeCommand, and the agent-setup-vibe subject cannot
+      # resolve on a hosted runner - the vibe work rides the unpublished
+      # `vibe` branch of the local my-agent-setup checkout, which only the
+      # devc host has (the kit documents the pin's upgrade to a release tag,
+      # at which point this job builds there like anywhere else). Until then
+      # the authoritative build proof is `devc rebuild pupkeep` on the VM.
       - name: Build, create and verify
         uses: devcontainers/ci@v0.3
         with:
@@ -91,13 +98,23 @@ jobs:
             test -d node_modules
             test -d /tmp/pupkeep-dev
             test "$(node --version | cut -d. -f1)" = "v24"
-            test "$(pi --version)" = "1.7.0"
+            # Both CLIs are checked against the records initializeCommand
+            # resolved before the build - the latest-tracking policy's
+            # statement of what this image was built for, not a hardcoded
+            # number.
+            test "$(pi --version)" = "$(tr -d '[:space:]' < .devcontainer/pi-cli.resolved)"
+            test "$(vibe --version)" = "vibe $(tr -d '[:space:]' < .devcontainer/mistral-vibe.resolved)"
             gh --version | grep '2.103.2' >/dev/null
             cloudflared --version | grep '2026.10.5' >/dev/null
-            for tool in age expect jq openssl rclone rg sqlite3 tar tmux; do
+            for tool in age expect jq openssl rclone rg sqlite3 tar tmux uv; do
               command -v "$tool" >/dev/null
             done
-            test "$(cat /opt/pi-packages/my-agent-setup/.pi-agent-setup-tag)" = "$(tr -d '[:space:]' < .devcontainer/pi-agent-setup.resolved)"
+            test "$(cat /opt/pi-packages/my-agent-setup/.my-agent-setup-tag)" = "$(tr -d '[:space:]' < .devcontainer/my-agent-setup.resolved)"
             pi list 2>/dev/null | grep 'my-agent-setup' >/dev/null
-            sh .devcontainer/check-pi-agent-setup.sh
+            # The vibe volume is seeded from the pinned vibe-side checkout:
+            # the recorded tip, the parent default and the plugin link.
+            test "$(git -C /agent-setup-vibe rev-parse HEAD)" = "$(tr -d '[:space:]' < .devcontainer/agent-setup-vibe.resolved)"
+            grep -q 'active_model = "zai-glm-5-3"' /home/vscode/.vibe/config.toml
+            test -f /home/vscode/.vibe/plugins/my-agent-vibe/plugin.json
+            sh .devcontainer/check-agent-versions.sh
             npm test

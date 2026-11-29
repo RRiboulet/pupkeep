@@ -131,7 +131,11 @@ npm test
 
 # --- tool versions ---------------------------------------------------------
 # PLAN §16 P1-02: verify the base tag and the pinned tools at build/create time.
-for tool in age cloudflared expect gh jq node npm openssl pi rclone rg sqlite3 tar tmux; do
+# pi and vibe are checked against the records initializeCommand wrote before
+# the build (.devcontainer/<subject>.resolved), not against hardcoded
+# numbers: the policy is latest-tracking (spec 2026-11-29, R3), so the record
+# is the only statement of "the version this container was built for".
+for tool in age cloudflared expect gh jq node npm openssl pi rclone rg sqlite3 tar tmux uv vibe; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "missing required tool: ${tool}" >&2
     exit 1
@@ -144,9 +148,28 @@ if [ "$node_major" != "v24" ]; then
   exit 1
 fi
 
+# The records must exist: a container built without initializeCommand (a
+# direct `docker build` that skipped it) has no resolutions to check against,
+# and guessing would hide the drift this block exists to catch.
+for record in pi-cli mistral-vibe my-agent-setup; do
+  if [ ! -f "$REPO/.devcontainer/${record}.resolved" ]; then
+    echo "missing $REPO/.devcontainer/${record}.resolved; rebuild through devcontainer so initializeCommand resolves the records" >&2
+    exit 1
+  fi
+done
+
+pi_expected="$(tr -d '[:space:]' < "$REPO/.devcontainer/pi-cli.resolved")"
 pi_version="$(pi --version)"
-if [ "$pi_version" != "1.7.0" ]; then
-  echo "pi 1.7.0 is required; found ${pi_version}" >&2
+if [ "$pi_version" != "$pi_expected" ]; then
+  echo "pi ${pi_expected} (pi-cli.resolved) is required; found ${pi_version}" >&2
+  exit 1
+fi
+
+# `vibe --version` prints "vibe X.Y.Z" (the Dockerfile asserts the same shape).
+vibe_expected="$(tr -d '[:space:]' < "$REPO/.devcontainer/mistral-vibe.resolved")"
+vibe_version="$(vibe --version)"
+if [ "$vibe_version" != "vibe ${vibe_expected}" ]; then
+  echo "vibe ${vibe_expected} (mistral-vibe.resolved) is required; found ${vibe_version}" >&2
   exit 1
 fi
 
@@ -169,19 +192,19 @@ case "$cloudflared_version" in
 esac
 
 
-echo "node $(node --version) · pi ${pi_version} · ${gh_version} · ${cloudflared_version}"
+echo "node $(node --version) · pi ${pi_version} · ${gh_version} · ${cloudflared_version} · vibe ${vibe_expected}"
 echo "sqlite3 $(sqlite3 --version | cut -d' ' -f1) · $(rclone version | sed -n '1p')"
 
 # --- pi package from the image --------------------------------------------
-# The image clones the release resolved from pi-agent-setup.version. An exact
+# The image clones the release resolved from my-agent-setup.version. An exact
 # tag is deterministic; "latest" is resolved by the host initialize step before
 # the build, and the generated stamp must match the image's actual release.
 # This container only declares that baked copy; it never fetches the package.
 PI_PACKAGE=/opt/pi-packages/my-agent-setup
-PI_PACKAGE_TAG_FILE="$PI_PACKAGE/.pi-agent-setup-tag"
-EXPECTED_TAG="$(tr -d '[:space:]' < "$REPO/.devcontainer/pi-agent-setup.version")"
+PI_PACKAGE_TAG_FILE="$PI_PACKAGE/.my-agent-setup-tag"
+EXPECTED_TAG="$(tr -d '[:space:]' < "$REPO/.devcontainer/my-agent-setup.version")"
 if [ "$EXPECTED_TAG" = latest ]; then
-  RESOLVED_FILE="$REPO/.devcontainer/pi-agent-setup.resolved"
+  RESOLVED_FILE="$REPO/.devcontainer/my-agent-setup.resolved"
   if [ ! -f "$RESOLVED_FILE" ]; then
     echo "postCreate: missing $RESOLVED_FILE; rebuild through devcontainer so initializeCommand resolves latest" >&2
     exit 1
@@ -245,6 +268,57 @@ elif [ -n "$JUDGE_PROVIDER" ] && [ -n "$JUDGE_ID" ] \
   echo "postCreate: the review-triage judge $JUDGE_PROVIDER/$JUDGE_ID is not in the model catalog; supply that provider's key and run 'pi update --models' in this container" >&2
 fi
 
+# --- Mistral Vibe ---------------------------------------------------------
+# Vibe runs beside pi with the same private-volume discipline (spec
+# 2026-11-29, R4/R5) and one deliberate difference: the vibe volume never
+# holds credentials. Vibe reads provider keys from the process environment -
+# MISTRAL_API_KEY arrives through devcontainer.json from the devc env file -
+# so there is no auth file to seed, migrate or lose: only config, sessions and
+# trust. The ownership repair mirrors the pi volume's above, for the same
+# measured reason: a first-run volume can arrive carrying the image's
+# root-owned /home/vscode/.vibe, and the first write below would fail EACCES
+# under `set -e` before the chown that fixes it - so chown first, then seed.
+VIBE_DIR="${VIBE_HOME:-/home/vscode/.vibe}"
+sudo chown -R vscode:vscode "$VIBE_DIR"
+
+# The vibe-side agent-setup source. The my-agent-setup RELEASE baked for pi
+# above does not carry the vibe work yet: the skills, routing snippet and
+# plugin come from the `vibe` branch of the devc host's my-agent-setup
+# checkout (the sibling of this repo), which docker-compose.yml mounts
+# read-only here. initializeCommand resolves that branch's tip to
+# .devcontainer/agent-setup-vibe.resolved - the same recorded-pin discipline
+# as the pi package above - and this block refuses anything else: the mount
+# must BE the recorded commit, or the seeding would silently pin whatever the
+# host happens to have checked out. Once the vibe work is released, this pin
+# upgrades to a release tag and the mount is replaced by a baked clone,
+# exactly like the pi package.
+VIBE_SETUP=/agent-setup-vibe
+VIBE_SETUP_RECORD="$REPO/.devcontainer/agent-setup-vibe.resolved"
+if [ ! -f "$VIBE_SETUP_RECORD" ]; then
+  echo "postCreate: missing $VIBE_SETUP_RECORD; rebuild through devcontainer so initializeCommand resolves the vibe-side source" >&2
+  exit 1
+fi
+VIBE_SETUP_EXPECTED="$(tr -d '[:space:]' < "$VIBE_SETUP_RECORD")"
+if [ ! -f "$VIBE_SETUP/scripts/install.sh" ] || [ ! -d "$VIBE_SETUP/vibe-plugin" ]; then
+  echo "postCreate: the vibe-side agent-setup checkout is not mounted at $VIBE_SETUP (docker-compose.yml mounts the devc host's my-agent-setup checkout) or does not carry scripts/install.sh and vibe-plugin/" >&2
+  exit 1
+fi
+VIBE_SETUP_ACTUAL="$(git -C "$VIBE_SETUP" rev-parse HEAD 2>/dev/null || true)"
+if [ "$VIBE_SETUP_ACTUAL" != "$VIBE_SETUP_EXPECTED" ]; then
+  echo "postCreate: $VIBE_SETUP is at ${VIBE_SETUP_ACTUAL:-no commit} but this checkout resolves $VIBE_SETUP_EXPECTED; align the host's my-agent-setup to the recorded tip (git -C ~/my-agent-setup checkout vibe && git -C ~/my-agent-setup pull), then recreate the container" >&2
+  exit 1
+fi
+
+# Seed the volume idempotently (seed-vibe.sh, covered offline by
+# seed-vibe.test.sh): the skills, routing snippet and plugin through
+# install.sh --vibe from the pinned checkout, the R7 parent default
+# (active_model = "zai-glm-5-3") in config.toml, and trust for /workspace. A
+# failure here is fatal, not a warning: a container without the skill set and
+# plugin is the ticket's acceptance failing, and the seeded links point into
+# the pinned mount, so this also proves the checkout being read is the
+# recorded one.
+bash "$REPO/.devcontainer/seed-vibe.sh" "$VIBE_SETUP" "$VIBE_DIR"
+
 cat <<'MSG'
 Pupkeep devcontainer ready. The server currently has only a scaffold listener:
 /healthz answers and every other route is 503 until P1-09/P1-10.
@@ -253,4 +327,8 @@ Pupkeep devcontainer ready. The server currently has only a scaffold listener:
 
 The dev database is /tmp/pupkeep-dev (never the workspace mount). The browser
 client, shared thread and HTTP routes are still open tasks.
+
+pi state persists in the private pupkeep-pi-config volume; Mistral Vibe state
+persists in the private pupkeep-vibe-config volume, and its credentials arrive
+only via the environment (MISTRAL_API_KEY), never on disk.
 MSG
