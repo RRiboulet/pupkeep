@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.2.0 — 2026-11-29
+
 Fixed:
 
 - **Saving the provider key did not lift the setup gate on the screen that

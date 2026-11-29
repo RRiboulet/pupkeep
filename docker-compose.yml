@@ -29,7 +29,7 @@ services:
     # pushed its first tag, the host builds this exact reference once from the
     # checkout — `docker build --platform linux/arm64 -t <this image> .`, step 1
     # of deploy/README.md — and skips `pull` on the first run.
-    image: ghcr.io/rriboulet/pupkeep:0.1.1
+    image: ghcr.io/rriboulet/pupkeep:0.2.0
 
     # Explicit, and load-bearing (R2): a flag beats `PUPKEEP_ACCESS`, so a stray
     # environment variable cannot put the process back on the plaintext `lan`
