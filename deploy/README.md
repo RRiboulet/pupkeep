@@ -17,7 +17,10 @@ Data is `/srv/pupkeep/data`; secrets are `/etc/pupkeep`. The DuckDNS updater
 ships as `deploy/pupkeep-dns-update.sh` (installed to the host's
 `/usr/local/bin/pupkeep-dns-update` in step 7 — adapted from the script the box
 carried before the repository had it) and its unit and timer ship in
-`deploy/systemd/`, keeping the one name pointed here (R9).
+`deploy/systemd/`, keeping the one name pointed here (R9). The P6-10 resource
+sampler ships the same way (`deploy/pupkeep-resource-sample.sh` plus its unit
+and timer): the observation tool for the 7-day run, described in
+["The P6-10 resource sampler"](#the-p6-10-resource-sampler) below.
 
 Do the steps in order. Step 0 is a gate: if it fails, stop and reopen the host
 decision rather than building anything (R0).
@@ -330,9 +333,11 @@ cd /srv/pupkeep
 sudo install -m 0644 deploy/systemd/pupkeep-backup.service deploy/systemd/pupkeep-backup.timer \
                     deploy/systemd/pupkeep-report.service deploy/systemd/pupkeep-report.timer \
                     deploy/systemd/pupkeep-dns-update.service deploy/systemd/pupkeep-dns-update.timer \
+                    deploy/systemd/pupkeep-resource-sample.service deploy/systemd/pupkeep-resource-sample.timer \
                     /etc/systemd/system/
 sudo install -m 0755 deploy/pupkeep-report.sh /usr/local/bin/pupkeep-report
 sudo install -m 0755 deploy/pupkeep-dns-update.sh /usr/local/bin/pupkeep-dns-update
+sudo install -m 0755 deploy/pupkeep-resource-sample.sh /usr/local/bin/pupkeep-resource-sample
 # The unit's header still says the updater script is not in this repository: that
 # comment predates the artifact above. Its contract — read the credential, keep
 # the token-carrying URL out of argv — is what the shipped script implements;
@@ -345,8 +350,9 @@ systemctl list-timers --all | grep -i duckdns
 # sudo systemctl disable --now <that-unit>.timer
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now pupkeep-backup.timer pupkeep-report.timer pupkeep-dns-update.timer
-systemctl list-timers 'pupkeep*'     # backup 03:30, report 08:00, DNS every 5 min
+sudo systemctl enable --now pupkeep-backup.timer pupkeep-report.timer pupkeep-dns-update.timer \
+                            pupkeep-resource-sample.timer
+systemctl list-timers 'pupkeep*'     # backup 03:30, report 08:00, DNS every 5 min, sampler every 10 min
 ```
 
 Then, in a browser on the origin:
@@ -390,6 +396,51 @@ probe that failed shows `unknown` in its own field — the line still arrives. A
 report run that exits **78** is a `report.env` problem: the topic or origin is
 missing, the file is group/other-readable, or a directive this script does not
 know. The message names the file and the key, never the value.
+
+## The P6-10 resource sampler
+
+The sampler is the observation tool for **P6-10** (the 7-day resource run that
+took over retired P5-05's measurements when the host moved): every 10 minutes it
+appends one line to `/srv/pupkeep/resource-samples.log` and touches nothing
+else — additive and read-only. Install it with the other host units (step 7):
+
+```bash
+sudo install -m 0755 deploy/pupkeep-resource-sample.sh /usr/local/bin/pupkeep-resource-sample
+sudo install -m 0644 deploy/systemd/pupkeep-resource-sample.service \
+                     deploy/systemd/pupkeep-resource-sample.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now pupkeep-resource-sample.timer
+systemctl list-timers 'pupkeep-resource-sample*'
+```
+
+One line per invocation, fields separated by spaces, each `name=value` unless
+stated:
+
+| field | meaning |
+|---|---|
+| (first) | ISO-8601 UTC timestamp of the sample |
+| `load1` | 1-minute load average (`/proc/loadavg`) |
+| `mem_used_pct` | `(MemTotal − MemAvailable) / MemTotal` from `/proc/meminfo` |
+| `rx=` / `tx=` | RX and TX byte counters on the default-route interface (`/proc/net/dev`) — cumulative since boot, not a rate |
+| `disk_srv=` | used % on `/srv` (field name is historical, from the hand-installed copy; the filesystem it measures is `PUPKEEP_DISK_PATH`) |
+| (two bare blocks) | `docker stats --no-stream` for both containers: name, CPU %, MemUsage |
+| `wal_bytes=` | size of the live SQLite WAL next to the database |
+| `log_bytes=` | the app container's json-file log, active plus both rotated files (10 MiB × 3) |
+| `cert_days=` | days until the origin certificate's `notAfter`, probed with `openssl s_client` against `127.0.0.1:443` |
+| `backup_last=` / `report_last=` | each timer's `LastTriggerUSec` — the check that both timers keep firing |
+
+A probe that failed writes `unknown` in its field; the line still arrives.
+
+Honest limits, already recorded in the plan:
+
+- **Oracle's idle reclamation is Oracle-side.** The sampler cannot read the
+  metric that decides reclamation (the spec's open assumption); it records only
+  box-side proxies — load, memory, disk, the containers — and the per-reboot
+  line `OnBootSec` produces is how the log shows the instance was restarted.
+- **`log_bytes` samples the container's json-file log**, not an application
+  log: the Docker deployment has no on-disk `server.log` (the launcher writes
+  one only on the phone). The number plateaus at ~30 MiB because rotation
+  recycles the files it sums.
 
 ## 8. Restore drill (R7, P5-02)
 

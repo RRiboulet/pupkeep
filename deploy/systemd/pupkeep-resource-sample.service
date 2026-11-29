@@ -1,0 +1,21 @@
+# The sampler itself (P6-10, PLAN §16: 7 days of CPU, memory, disk, WAL and log
+# growth, certificate renewal and both timers firing on the box).
+#
+# Install: deploy/README.md step 7, beside the other host units. The script is
+# the repository's deploy/pupkeep-resource-sample.sh (installed as
+# /usr/local/bin/pupkeep-resource-sample); this unit replaces the hand-installed
+# pair on the box. It is a one-shot: the timer below fires it every 10 minutes,
+# and each invocation appends exactly one line to the sample log.
+#
+# Deliberately not sandboxed, for the same reason pupkeep-dns-update.service is
+# not: the sampler is the host's script and reads a dozen host surfaces
+# (/proc, /proc/net/dev, docker stats, docker inspect, openssl against the
+# host loopback, systemctl show). Its only write is its own log line.
+
+[Unit]
+Description=Pupkeep resource sampler (P6-10 7-day resource run)
+Documentation=file:///srv/pupkeep/deploy/README.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pupkeep-resource-sample
