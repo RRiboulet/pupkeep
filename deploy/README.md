@@ -14,8 +14,10 @@ tier, `eu-frankfurt-1`):
 | `caddy` | TLS termination and the public origin | 80, 443 |
 
 Data is `/srv/pupkeep/data`; secrets are `/etc/pupkeep`. The DuckDNS updater
-script is the host's `/usr/local/bin/pupkeep-dns-update`; its unit and timer ship
-in `deploy/systemd/` and keep the one name pointed here (R9).
+ships as `deploy/pupkeep-dns-update.sh` (installed to the host's
+`/usr/local/bin/pupkeep-dns-update` in step 7 — adapted from the script the box
+carried before the repository had it) and its unit and timer ship in
+`deploy/systemd/`, keeping the one name pointed here (R9).
 
 Do the steps in order. Step 0 is a gate: if it fails, stop and reopen the host
 decision rather than building anything (R0).
@@ -158,12 +160,28 @@ report is written to a topic nobody reads. The script reads this file, it does
 not source it; the topic is the report channel's bearer secret, so it never
 appears in the script's argv, curl's argv, the report line or an error message.
 
-**Backup destination** (host-specific, not secret):
+**Backup destination** (host-specific, not secret). What this box actually runs
+is OCI Object Storage: `PUPKEEP_BACKUP_REMOTE=pupkeep-oci:pupkeep-backups/host`
+in `/etc/pupkeep/backup.env`, with the remote `pupkeep-oci` (bucket
+`pupkeep-backups`) configured in the companion `/etc/pupkeep/rclone.conf`
+installed as a secret earlier in this step. The `sftp:pupkeep-backups` name
+in earlier revisions of this runbook was the dev-drill default; both work — the
+value is whatever rclone remote the host has, set in `backup.env`:
 
 ```bash
-printf 'PUPKEEP_BACKUP_REMOTE=%s\n' 'sftp:pupkeep-backups' | sudo tee /etc/pupkeep/backup.env
+printf 'PUPKEEP_BACKUP_REMOTE=%s\n' 'pupkeep-oci:pupkeep-backups/host' | sudo tee /etc/pupkeep/backup.env
 sudo chmod 0644 /etc/pupkeep/backup.env
 ```
+
+Two host-side runners can drive the same job, and both read that one `backup.env`:
+`pupkeep-backup.service` (the nightly path, step 7 — docker compose, the
+systemd-creds passphrase, `--require-remote`) and the hand-run wrapper
+`/usr/local/bin/pupkeep-backup-run`, which the box carries outside this
+repository: it reads the same env file, no-ops with a rate-limited log line while
+the app is undeployed or no passphrase source is provisioned, and otherwise runs
+`npm run backup` with `--data`, `--remote`, `--passphrase-file` and
+`--retention-days` from that file. Verify what is live on a given box with
+`systemctl cat pupkeep-backup.service` and `journalctl -u pupkeep-backup.service`.
 
 **DuckDNS token** (R9; read as a systemd credential, never from a command line):
 
@@ -177,13 +195,14 @@ sudo chmod 0400 /etc/pupkeep/duckdns.token
 
 `pupkeep-dns-update.service` loads it with
 `LoadCredential=duckdns-token:/etc/pupkeep/duckdns.token`, so the script can read
-`${CREDENTIALS_DIRECTORY}/duckdns-token`. The hand-installed
-`/usr/local/bin/pupkeep-dns-update` predates that contract: before enabling the
-timer, check that it reads the credential (or at least this root-only file) and
-never takes the token as an argument. The unit cannot fix a script that reads
-argv; and because the DuckDNS update URL itself carries the token, the script
-must also keep that URL out of curl's argv. This is the R9 check that has to be
-made on the host, not in this repository.
+`${CREDENTIALS_DIRECTORY}/duckdns-token`. The updater is the repository's
+`deploy/pupkeep-dns-update.sh` (installed in step 7), which reads the credential
+itself and hands the token-carrying URL to curl on stdin (`curl -K -`), never
+argv. If a box still carries a **hand-installed** copy that predates the
+artifact, check it before enabling the timer: it must read the credential (or at
+least this root-only file), never take the token as an argument, and keep the
+URL out of curl's argv. The unit cannot fix a script that reads argv; this is
+the R9 check that has to be made on the host, not in this repository.
 
 With the Compose secrets in place, prove the data mount is writable by the
 container's own user (R1's acceptance, as a `compose run`):
@@ -313,6 +332,11 @@ sudo install -m 0644 deploy/systemd/pupkeep-backup.service deploy/systemd/pupkee
                     deploy/systemd/pupkeep-dns-update.service deploy/systemd/pupkeep-dns-update.timer \
                     /etc/systemd/system/
 sudo install -m 0755 deploy/pupkeep-report.sh /usr/local/bin/pupkeep-report
+sudo install -m 0755 deploy/pupkeep-dns-update.sh /usr/local/bin/pupkeep-dns-update
+# The unit's header still says the updater script is not in this repository: that
+# comment predates the artifact above. Its contract — read the credential, keep
+# the token-carrying URL out of argv — is what the shipped script implements;
+# re-check it after any hand-edit on the box (R9's on-host check).
 
 # If the box still carries the hand-installed DuckDNS timer, stop it first: two
 # writers for one A record is what R9 rules out. A same-named unit was just
@@ -348,7 +372,9 @@ Prove the units by hand before trusting the timers:
 ```bash
 sudo systemctl start pupkeep-backup.service
 sudo journalctl -u pupkeep-backup.service -n 40 --no-pager
-sudo docker compose run --rm -T --entrypoint rclone --no-deps pupkeep lsl 'sftp:pupkeep-backups' | tail -3
+REMOTE=$(sudo grep -oP '^PUPKEEP_BACKUP_REMOTE=\K.*' /etc/pupkeep/backup.env)
+sudo docker compose run --rm -T --entrypoint rclone --no-deps pupkeep lsl "$REMOTE" | tail -3
+# The box this runbook describes: pupkeep-oci:pupkeep-backups/host (OCI Object Storage).
 
 sudo systemctl start pupkeep-report.service
 sudo journalctl -u pupkeep-report.service -n 10 --no-pager   # the one line, plus the push result
@@ -392,8 +418,13 @@ of refusing.
 
 Checks:
 
-- the restore prints `(durable seq N)`; `N` must equal the `seq` in
-  `/srv/pupkeep/data/backups/status.json` from that same night;
+- the restore prints `(durable seq N)`; `N` must equal the copied seq of that
+  same night's run. v0.2.0's `backups/status.json` no longer carries a seq, so
+  the comparison source is the nightly journal's watermark line —
+  `journalctl -u pupkeep-backup.service` prints
+  `backup <archive> (N bytes, seq X->Y, uploaded)` — and `N` must equal its `Y`;
+  `X->Y` itself is the job's own copy watermark check (`X` at copy start, `Y`
+  after; the archive is then verified against `X`);
 - the drill instance must not be running while `restore.ts` runs (on the first
   drill it never started; on a repeat, stop it and pass `--force`);
 - the archived owner link is refused on the drill instance —
