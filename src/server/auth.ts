@@ -592,8 +592,8 @@ export function sessionCookie(token: string, options: CookieOptions): string {
     "Path=/",
     `Max-Age=${options.maxAgeSeconds ?? Math.floor(SESSION_TTL_MS / 1000)}`,
   ];
-  // `Secure` only when the origin is HTTPS: on Tailscale HTTP the browser would
-  // silently drop the cookie. The plan is explicit about this (§14.2).
+  // `Secure` only when the origin is HTTPS: on the LAN fallback's plain HTTP the
+  // browser would silently drop the cookie. The plan is explicit about this (§14.2).
   if (options.secure) parts.push("Secure");
   return parts.join("; ");
 }

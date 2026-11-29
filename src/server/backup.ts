@@ -1184,8 +1184,11 @@ export async function restoreDataDir(
     // R7: an archive that still carries a live credential is refused *before* the
     // data directory is touched, because installing it would re-arm the owner
     // link or a cookie that was valid when the backup was taken — the exact thing
-    // `scrubArchivedConfig` removes. Deliberately not in `stageArchive`: `--verify`
-    // and `rotatePassphrases` must still read and re-encrypt older archives.
+    // `scrubArchivedConfig` removes. This refusal belongs to `restore` alone, and
+    // this is the only place it lives: deliberately not in `stageArchive`.
+    // `--verify` and `rotatePassphrases` still read legacy (pre-scrub) archives,
+    // and rotation re-encrypts them as-is under the new passphrase — it never
+    // refuses or rewrites them; only `restore` refuses them.
     const archived = parseConfigText(await readFile(join(staged.directory, "config.json"), "utf8"));
     const credentials = archivedCredentials(archived);
     if (credentials.length > 0) {

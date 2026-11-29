@@ -660,8 +660,10 @@ async function dispatch(
   try {
     // The static shell is served first and is the only unauthenticated surface
     // (§14.2 allows it): it answers GET/HEAD for `web/` and declines everything
-    // else, so `/api/…`, `/sse`, `/healthz`, `/login` and `/invite` fall through
-    // to the routes below. The security headers go on before that attempt, so
+    // else, so the reserved and route paths — `/api/…` (which includes the SSE
+    // endpoint, `/api/agent/events`), `/healthz`, `/login` and `/invite` — fall
+    // through to the routes below. (`/sse` itself is not a served route; the
+    // prefix is reserved defensively, see `RESERVED_PREFIXES` in static.ts.) The security headers go on before that attempt, so
     // every response — static, JSON, SSE, 503 and the mapper's 500 — rides under
     // the same policy and nothing can be sent before they are set.
     applySecurityHeaders(res);

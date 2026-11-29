@@ -1,10 +1,11 @@
-// ntfy delivery for the partner's daily path (PLAN §12.3, §2.1, §16 P4-06).
+// ntfy delivery for the household's notifications (PLAN §12.3, §2.1, §16 P4-06).
 //
-// Tailscale is HTTP, so the partner's iPhone cannot receive Web Push on the
-// daily path. ntfy is the recommended transport there: a public relay topic that
-// is a bearer secret (in `~/.pupkeep`, `0600`, never logged), carrying the
-// **category title only**. No care text, no body, no click URL (there is no
-// public origin to point at; P4-09's runbook explains the tap-through).
+// Web Push over the public HTTPS origin is the default daily path. ntfy is the
+// optional per-user transport for devices where Web Push may not work — for
+// example on the plain-HTTP LAN fallback, where a browser cannot take a push
+// subscription. It is a public relay topic that is a bearer secret (in
+// `~/.pupkeep`, `0600`, never logged), carrying the **category title only**. No
+// care text, no body, no click URL (P4-09's runbook explains the tap-through).
 //
 // The request is injectable so tests never touch ntfy.sh. A 403 usually means a
 // reserved or revoked topic and a 429 is a rate limit; both are failures the
