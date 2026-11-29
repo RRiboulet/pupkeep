@@ -5,10 +5,17 @@
 
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { ACCESS_MODES, type AccessMode } from "./access.ts";
+import { ACCESS_MODES, PUBLIC_ORIGIN_REQUIRED, type AccessMode } from "./access.ts";
+import { parsePublicOrigin, resolveTrustedProxy } from "../shared/public-origin.ts";
 
 export interface LauncherOptions {
   mode: AccessMode;
+  /**
+   * `PUPKEEP_PUBLIC_ORIGIN`, normalised to `scheme://host[:port]`. Required by
+   * `public` (which refuses to start without it) and refused by the plaintext
+   * modes, because its presence declares that this process is served publicly.
+   */
+  publicOrigin?: string;
   dataDir: string;
   port: number;
   /** Non-interactive (boot script, systemd-ish): never print the owner link. */
@@ -42,7 +49,7 @@ export const USAGE = `pupkeep — a shared, agent-operated puppy care app
 
 Usage: npm start -- [options]
 
-  --access <mode>     local | lan | tailscale | cloudflare   (default: local)
+  --access <mode>     local | lan | public | tailscale | cloudflare   (default: local)
   --port <n>          HTTP port                              (default: ${DEFAULT_PORT})
   --data <dir>        data directory                         (default: ~/.pupkeep)
   --boot              non-interactive: write the owner link, never print it
@@ -51,12 +58,18 @@ Usage: npm start -- [options]
   -h, --help          show this help
 
 Environment (development only): PUPKEEP_ACCESS, PUPKEEP_PORT, PUPKEEP_DATA_DIR.
+Environment (deployment): PUPKEEP_PUBLIC_ORIGIN — required by --access public, and
+  refused by every other mode. PUPKEEP_TRUSTED_PROXY — required with an origin:
+  the proxy's IP address (Caddy's ipv4_address in docker-compose.yml). Without
+  it forwarded headers are ignored and every client shares one rate limit.
 
 Access modes:
   local       bind 127.0.0.1 — this device only
   lan         bind 0.0.0.0  — explicit opt-in, plain HTTP on the whole network
   tailscale   bind the tailnet address; refuses to start if Tailscale is down
   cloudflare  bind 127.0.0.1 and run a quick tunnel for HTTPS/PWA testing
+  public      bind every interface inside a container, behind a TLS proxy;
+              requires PUPKEEP_PUBLIC_ORIGIN and is the only mode that uses it
 `;
 
 function isMode(value: string): value is AccessMode {
@@ -82,6 +95,23 @@ export function parseOptions(
     if (!isMode(access)) return { ok: false, error: `PUPKEEP_ACCESS is not an access mode: ${access}` };
     mode = access;
   }
+
+  const envPublicOrigin = env.PUPKEEP_PUBLIC_ORIGIN;
+  let publicOrigin: string | undefined;
+  if (envPublicOrigin !== undefined && envPublicOrigin !== "") {
+    const parsedOrigin = parsePublicOrigin(envPublicOrigin);
+    if (!parsedOrigin.ok) return { ok: false, error: parsedOrigin.error };
+    publicOrigin = parsedOrigin.origin;
+  }
+
+  // An origin without the proxy's address is not a working deployment: the
+  // server would ignore Caddy's forwarded headers, so every client would share
+  // one rate-limit bucket and requests would look like a scheme the origin
+  // contradicts. Refuse here, before the lock, so the operator gets the sentence
+  // that names the variable. The server re-checks the same function because a
+  // directly spawned process never passes through this parser (P6/R4).
+  const proxy = resolveTrustedProxy(publicOrigin, env.PUPKEEP_TRUSTED_PROXY);
+  if (!proxy.ok) return { ok: false, error: proxy.error };
 
   const envPort = env.PUPKEEP_PORT;
   let port = DEFAULT_PORT;
@@ -171,11 +201,20 @@ export function parseOptions(
     }
   }
 
+  // Fail in the parser, not after the lock: `public` without an origin has no
+  // owner link to mint and no origin to trust, so there is nothing to start.
+  // This is the authoritative refusal; `resolveAccess` repeats the same
+  // constant only for callers that bypass the parser (P6/R2).
+  if (mode === "public" && publicOrigin === undefined) {
+    return { ok: false, error: PUBLIC_ORIGIN_REQUIRED };
+  }
+
   const expanded = expandHome(dataDir, home);
   return {
     ok: true,
     options: {
       mode,
+      ...(publicOrigin !== undefined ? { publicOrigin } : {}),
       port,
       boot,
       reissueOwner,

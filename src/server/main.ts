@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { createLogger } from "./log.ts";
 import { startApp, EXIT_BAD_CONFIG } from "./app.ts";
+import { parsePublicOrigin, resolveTrustedProxy } from "../shared/public-origin.ts";
 
 export interface ServerEnvironment {
   dataDir: string;
@@ -22,8 +23,19 @@ export interface ServerEnvironment {
    * crashing the process must not be retried by every supervisor restart.
    */
   retryParked: boolean;
+  /** The configured public origin (P6/R3); absent in the plaintext modes. */
+  publicOrigin?: string;
+  /** The one proxy address allowed to supply `X-Forwarded-*` (P6/R4). */
+  trustedProxy?: string;
 }
 
+/**
+ * The launcher validates this first; the server validates again with the same
+ * functions so a directly spawned process cannot start with an origin that is
+ * not a bare HTTPS origin, or with an origin and no proxy address. Both calls
+ * live in `src/shared/public-origin.ts`: two parsers, one of them weaker, was
+ * the defect this guards against.
+ */
 export type ParseServerEnvironment =
   | { ok: true; environment: ServerEnvironment }
   | { ok: false; error: string };
@@ -54,6 +66,22 @@ export function parseServerEnvironment(
   if (rawData === undefined || rawData === "") {
     return { ok: false, error: "PUPKEEP_DATA_DIR is not set; start the server through the launcher" };
   }
+
+  const rawOrigin = env.PUPKEEP_PUBLIC_ORIGIN;
+  let publicOrigin: string | undefined;
+  if (rawOrigin !== undefined && rawOrigin !== "") {
+    const parsedOrigin = parsePublicOrigin(rawOrigin);
+    if (!parsedOrigin.ok) return parsedOrigin;
+    publicOrigin = parsedOrigin.origin;
+  }
+  // Required once an origin is set (fail closed): a missing address does not
+  // fail, it silently stops reading the rightmost forwarded header, so every
+  // client behind Caddy would share one rate-limit bucket (P6/R4). Optional
+  // without an origin, where forwarded headers are ignored anyway.
+  const proxy = resolveTrustedProxy(publicOrigin, env.PUPKEEP_TRUSTED_PROXY);
+  if (!proxy.ok) return proxy;
+  const trustedProxy = proxy.trustedProxy;
+
   const expanded = rawData === "~" ? home : rawData.startsWith("~/") ? join(home, rawData.slice(2)) : rawData;
   return {
     ok: true,
@@ -62,6 +90,8 @@ export function parseServerEnvironment(
       port,
       dataDir: isAbsolute(expanded) ? resolve(expanded) : resolve(home, expanded),
       retryParked: env.PUPKEEP_RETRY_PARKED === "1",
+      ...(publicOrigin !== undefined ? { publicOrigin } : {}),
+      ...(trustedProxy !== undefined ? { trustedProxy } : {}),
     },
   };
 }

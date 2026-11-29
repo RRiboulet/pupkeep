@@ -11,6 +11,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Harness, HarnessInspection, ReportInfo, SessionEnd, TaskId } from "@earendil-works/pi-durable";
 import { startApp, type AppDeps, type ParkedTask } from "../src/server/app.ts";
 import { main, parseServerEnvironment } from "../src/server/main.ts";
+import { TRUSTED_PROXY_REQUIRED } from "../src/shared/public-origin.ts";
 import { dataStores } from "../src/server/config.ts";
 import { createLogger } from "../src/server/log.ts";
 import { lockPath, SERVER_LOCK_FILE } from "../src/server/lock.ts";
@@ -103,7 +104,7 @@ test("umask is set before the data directory or database is touched", async () =
   }
 });
 
-test("the server binds a real port, answers /healthz, and refuses everything else", async () => {
+test("the server binds a real port, answers both health endpoints, and refuses everything else", async () => {
   const dir = await tempDir();
   try {
     await seedConfig(dir);
@@ -111,6 +112,12 @@ test("the server binds a real port, answers /healthz, and refuses everything els
     assert.ok(result.ok);
     try {
       assert.match(result.app.url, /^http:\/\/127\.0\.0\.1:\d+$/);
+      // The cheap answer Docker's HEALTHCHECK reads, and the deep one that does
+      // the reading: both are 200 on a server whose database is open.
+      const live = await fetch(`${result.app.url}/health`);
+      assert.equal(live.status, 200);
+      assert.deepEqual(await live.json(), { ok: true });
+
       const health = await fetch(`${result.app.url}/healthz`);
       assert.equal(health.status, 200);
       assert.deepEqual(await health.json(), { ok: true });
@@ -472,4 +479,72 @@ test("the server entry refuses to guess a bind address or data directory", () =>
     PUPKEEP_RETRY_PARKED: "yes",
   });
   assert.equal(notOne.ok ? notOne.environment.retryParked : undefined, false);
+});
+
+test("the server entry learns the configured origin and the proxy address", () => {
+  const parsed = parseServerEnvironment({
+    PUPKEEP_BIND_HOST: "0.0.0.0",
+    PUPKEEP_PORT: "8787",
+    PUPKEEP_DATA_DIR: "/data",
+    PUPKEEP_PUBLIC_ORIGIN: "https://PUPPKEEP.example:443/",
+    PUPKEEP_TRUSTED_PROXY: " ::ffff:172.18.0.2 ",
+  });
+  assert.deepEqual(parsed, {
+    ok: true,
+    environment: {
+      host: "0.0.0.0",
+      port: 8787,
+      dataDir: "/data",
+      retryParked: false,
+      publicOrigin: "https://puppkeep.example",
+      trustedProxy: "::ffff:172.18.0.2",
+    },
+  });
+
+  for (const origin of ["http://pupkeep.example", "https://pupkeep.example/path", "https://user:pw@pupkeep.example"]) {
+    const refused = parseServerEnvironment({
+      PUPKEEP_BIND_HOST: "0.0.0.0",
+      PUPKEEP_PORT: "8787",
+      PUPKEEP_DATA_DIR: "/data",
+      PUPKEEP_PUBLIC_ORIGIN: origin,
+      // Present so the refusal is the origin's, not the missing proxy's.
+      PUPKEEP_TRUSTED_PROXY: "172.28.0.11",
+    });
+    assert.equal(refused.ok, false, `${origin} is not a bare HTTPS origin`);
+  }
+});
+
+test("the server entry refuses an origin without the proxy's address, and a malformed address anywhere", () => {
+  // The compose file always sets both; a directly spawned server must not start
+  // with half the pair. Without the address the forwarded headers are silently
+  // ignored, so every client collapses into one rate-limit bucket (P6/R4).
+  const missing = parseServerEnvironment({
+    PUPKEEP_BIND_HOST: "0.0.0.0",
+    PUPKEEP_PORT: "8787",
+    PUPKEEP_DATA_DIR: "/data",
+    PUPKEEP_PUBLIC_ORIGIN: "https://pupkeep.example",
+  });
+  assert.equal(missing.ok, false);
+  assert.match(missing.ok === false ? missing.error : "", /PUPKEEP_TRUSTED_PROXY/);
+  assert.equal(missing.ok === false ? missing.error : "", TRUSTED_PROXY_REQUIRED);
+
+  // Absent is fine without an origin: `local`/`lan` ignore forwarded headers.
+  const local = parseServerEnvironment({
+    PUPKEEP_BIND_HOST: "127.0.0.1",
+    PUPKEEP_PORT: "8787",
+    PUPKEEP_DATA_DIR: "/data",
+  });
+  assert.equal(local.ok && local.environment.trustedProxy, undefined);
+
+  // A hostname or host:port would never equal a peer address, so it is a typo
+  // rather than a value: refuse it in every mode instead of ignoring it.
+  for (const value of ["caddy", "172.28.0.11:443", "172.28.0.0/24"]) {
+    const refused = parseServerEnvironment({
+      PUPKEEP_BIND_HOST: "127.0.0.1",
+      PUPKEEP_PORT: "8787",
+      PUPKEEP_DATA_DIR: "/data",
+      PUPKEEP_TRUSTED_PROXY: value,
+    });
+    assert.equal(refused.ok, false, `${value} is not a proxy address`);
+  }
 });
