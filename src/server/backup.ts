@@ -1037,6 +1037,29 @@ export async function backupDataDir(
     throw new Error(`the archive ${name} already exists; wait a second and retry`);
   }
 
+  // A plain backup run must not accept a passphrase it cannot restore with. The
+  // 2026-11-29 drill found that a wrong passphrase was silently accepted: the
+  // new archive is self-consistent (it is decrypted and re-verified against the
+  // *same* wrong passphrase), so the job exited 0 and uploaded a dead archive
+  // while the off-device set quietly became unrestorable. Opening the previous
+  // newest archive with the given passphrase before writing anything is the
+  // check that catches it — and it hard-errors before a new archive, a .partial
+  // or an upload can exist. Deliberately not in rotation: --rotate intends to
+  // change the passphrase, and a first run has no previous archive to open.
+  const previousName = await newestArchive(backupDir);
+  if (previousName !== undefined) {
+    try {
+      const previous = await stageArchive(join(backupDir, previousName), options.passphrase, { run, cipher });
+      await previous.cleanup();
+    } catch (error) {
+      throw new Error(
+        `the given passphrase does not decrypt the previous archive ${previousName} ` +
+          `(${(error as Error).message}); refusing to write or upload a new archive that cannot ` +
+          "restore the previous one; use --rotate to change the passphrase deliberately",
+      );
+    }
+  }
+
   const warnings: string[] = [];
   if (!remote) warnings.push("no rclone remote configured; only the local encrypted archive was written");
 
