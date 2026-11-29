@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+## v0.2.1 — 2026-11-29
+
+Fixed:
+
+- **The default restore now finds the archive from any working directory (a
+  real v0.2.0 defect, found by the drill).** `scripts/restore.ts` passed
+  `newestArchive()`'s bare filename straight to `restoreDataDir`, which
+  resolved it against the process cwd — so a restore with no `--archive` failed
+  with "no archive found" unless the operator happened to stand in the backup
+  directory. `scripts/backup.ts --verify` already joins the name with the
+  backup directory; restore now does too, and the regression test (a default
+  restore from a cwd ≠ backup dir) was written first and failed pre-fix.
+  (#95)
+- **A wrong backup passphrase is now refused before anything is written or
+  uploaded.** The 2026-11-29 drill finding: on a plain backup run the job
+  silently accepted a wrong passphrase — the new archive is self-consistent
+  (encrypted and re-verified against the same wrong passphrase), so the run
+  exited 0 and uploaded a dead archive while the off-device set quietly became
+  unrestorable. The guard opens the previous newest archive with the given
+  passphrase before staging, so a mismatch hard-errors before a new archive, a
+  `.partial` or an upload can exist, and `status.json.lastError` names it.
+  Skipped deliberately for `--rotate` (which intends to change the passphrase)
+  and on a first run (no previous archive). Tests were written first and failed
+  pre-fix. The box-side systemd-creds failure run remains the authoritative
+  unit-level check. (#96)
+
+Added:
+
+- **The DuckDNS updater is now a repository artifact, and the deploy docs say
+  what the box actually runs.** `deploy/pupkeep-dns-update.sh` is the box's
+  live `/usr/local/bin/pupkeep-dns-update`, adapted (not copied blindly) to the
+  same contract its unit documents: the token comes from the systemd
+  credential and the token-carrying URL reaches curl on stdin, never argv;
+  detect/compare/min-interval/verify semantics unchanged. `deploy/README.md`
+  records the backup remote the box actually runs
+  (`pupkeep-oci:pupkeep-backups/host` from `/etc/pupkeep/backup.env` — the
+  earlier `sftp:` name was the dev-drill default) and the restore drill's seq
+  comparison now names the nightly journal's watermark line, because v0.2.0's
+  `status.json` no longer carries a seq. (#97)
+- **The P6-10 resource sampler is a repository artifact.**
+  `deploy/pupkeep-resource-sample.sh` plus its unit and timer vendor the box's
+  observation tool for the 7-day resource run: identical sampling semantics,
+  with the host-specific paths, container names and certificate SNI
+  parameterised as environment variables with the box's values as defaults.
+  `deploy/README.md` gains the install commands, the log-field table and the
+  honest limits (Oracle's idle-reclamation metric is Oracle-side — box-side
+  proxies only; `log_bytes` samples the app container's json-file log). (#98)
+
 ## v0.2.0 — 2026-11-29
 
 Fixed:

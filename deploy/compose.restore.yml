@@ -33,7 +33,7 @@ name: pupkeep
 services:
   pupkeep-restore:
     # Same fixed reference as the base service (R11); bump both together.
-    image: ghcr.io/rriboulet/pupkeep:0.2.0
+    image: ghcr.io/rriboulet/pupkeep:0.2.1
 
     # `lan` binds every interface *inside* the container, which is what a
     # published port needs; the outer scope is loopback-only below. The port

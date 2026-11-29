@@ -9,7 +9,7 @@
 #                      GITHUB_TOKEN and no secrets, and this workflow attempts
 #                      no registry write on a pull request at all.
 #   push tags v*       build and push. The tags are derived from the git ref:
-#                      `v0.2.0` yields the semver tag `0.2.0` — exactly the
+#                      `v0.2.1` yields the semver tag `0.2.1` — exactly the
 #                      reference `docker-compose.yml` names — plus `sha-<short>`
 #                      so every build is addressable without a release.
 #   workflow_dispatch  build only: a probe that never writes to the registry.
@@ -78,7 +78,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       # Tags come from the ref, not from a hand-typed string. `type=semver`
-      # strips the leading `v`, so `v0.2.0` pushes `0.2.0`, which is what
+      # strips the leading `v`, so `v0.2.1` pushes `0.2.1`, which is what
       # `docker-compose.yml` names and `deploy/README.md` checks out. `type=sha`
       # adds `sha-<short>`. The action also sets
       # `org.opencontainers.image.source`, the label that links the package to

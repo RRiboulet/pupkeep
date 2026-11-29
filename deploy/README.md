@@ -67,15 +67,15 @@ port; the restore drill uses `127.0.0.1:8792` for exactly that reason.
 sudo install -d -m 0755 /srv
 sudo git clone https://github.com/RRiboulet/pupkeep.git /srv/pupkeep
 cd /srv/pupkeep
-sudo git checkout v0.2.0            # a tag, never a branch
+sudo git checkout v0.2.1            # a tag, never a branch
 ```
 
-The compose file names `ghcr.io/rriboulet/pupkeep:0.2.0`. **Until the `image.yml`
+The compose file names `ghcr.io/rriboulet/pupkeep:0.2.1`. **Until the `image.yml`
 workflow has pushed a tag**, build that exact reference once on the box (it is
 arm64, so the build is native — no qemu):
 
 ```bash
-sudo docker build --platform linux/arm64 -t ghcr.io/rriboulet/pupkeep:0.2.0 /srv/pupkeep
+sudo docker build --platform linux/arm64 -t ghcr.io/rriboulet/pupkeep:0.2.1 /srv/pupkeep
 ```
 
 Once CI publishes, `docker compose pull` replaces this and the local build is
