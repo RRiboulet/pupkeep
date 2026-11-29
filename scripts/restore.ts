@@ -133,11 +133,15 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
 
   try {
     const backupDir = join(options.dataDir, "backups");
-    const archive =
-      options.archive ?? (await newestArchive(backupDir));
-    if (!archive) {
+    const name = options.archive ?? (await newestArchive(backupDir));
+    if (!name) {
       throw new Error(`no archive given and no backup archives in ${backupDir}`);
     }
+    // `newestArchive()` returns the bare filename; joining it here is what makes
+    // the default restore independent of the process cwd (v0.2.0 regression:
+    // the bare name resolved against cwd and failed unless the operator stood in
+    // the backup directory — `scripts/backup.ts` joins for `--verify`).
+    const archive = options.archive ?? join(backupDir, name);
 
     const passphrase = await readPassphrase({
       dataDir: options.dataDir,

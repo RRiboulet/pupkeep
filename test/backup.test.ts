@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -39,7 +39,7 @@ import {
   type CommandRunner,
 } from "../src/server/backup.ts";
 import { main as backupMain, parseBackupArgs } from "../scripts/backup.ts";
-import { parseRestoreArgs } from "../scripts/restore.ts";
+import { main as restoreMain, parseRestoreArgs } from "../scripts/restore.ts";
 import { openHarness } from "../src/server/harness.ts";
 import { acquireLock, SERVER_LOCK_FILE } from "../src/server/lock.ts";
 
@@ -664,6 +664,44 @@ test("a restore refuses an archive that still carries a live credential", async 
     await source.close();
     await rm(source.dir, { recursive: true, force: true });
     await rm(tamperedDir, { recursive: true, force: true });
+    await rm(target, { recursive: true, force: true });
+  }
+});
+
+test("a default-archive restore picks the newest archive from any working directory", { skip: !ageAvailable }, async () => {
+  // v0.2.0 regression: `newestArchive()` returns the BARE filename, and the
+  // restore CLI passed it straight to `restoreDataDir`, which resolved it
+  // against the process cwd — so a restore with no `--archive` failed unless the
+  // operator happened to be standing in the backup directory. `scripts/backup.ts`
+  // joins the name with the backup dir for `--verify`; restore did not.
+  const source = await seedDataDir("default-restore");
+  const target = await tempDir("pupkeep-restore-default-");
+  const previous = process.env.PUPKEEP_BACKUP_PASSPHRASE;
+  process.env.PUPKEEP_BACKUP_PASSPHRASE = PASSPHRASE;
+  try {
+    assert.equal(await backupMain(["--data", source.dir]), 0);
+    const name = await newestArchive(join(source.dir, "backups"));
+    assert.ok(name, "the run left an archive to pick by default");
+
+    // The default restore's backup dir belongs to the *target*, so move the
+    // archive there: the restore must find it without an explicit --archive.
+    await mkdir(join(target, "backups"), { recursive: true });
+    await copyFile(join(source.dir, "backups", name), join(target, "backups", name));
+
+    // The test process's cwd is the repo root, never the target's backup dir.
+    assert.notEqual(process.cwd(), join(target, "backups"));
+    const code = await restoreMain(["--data", target]);
+    assert.equal(
+      code,
+      0,
+      "a restore with no --archive must succeed from a cwd other than the backup dir",
+    );
+    assert.ok(await stat(join(target, "pupkeep.sqlite")), "the restore installed the bundle");
+  } finally {
+    if (previous === undefined) delete process.env.PUPKEEP_BACKUP_PASSPHRASE;
+    else process.env.PUPKEEP_BACKUP_PASSPHRASE = previous;
+    await source.close();
+    await rm(source.dir, { recursive: true, force: true });
     await rm(target, { recursive: true, force: true });
   }
 });
