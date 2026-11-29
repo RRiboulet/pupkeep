@@ -509,6 +509,30 @@ cutoff is exact (`entry.time < cutoff`, so 14 days old exactly is kept).
 No defect was found in the retention, exclusion, encryption, upload or restore
 paths themselves.
 
+### A later finding (2026-11-29): a wrong passphrase on a plain run was silently accepted
+
+A host drill on the box found that a plain backup run with the **wrong**
+passphrase was silently accepted: the new archive is self-consistent — the job
+encrypts it and then verifies it by decrypting it with the *same* given
+passphrase — so the run exited 0 and **uploaded a dead archive**, and the
+off-device set quietly became unrestorable while every status and journal line
+said success. Nothing before the upload ever opened the *previous* archive with
+the passphrase it was given.
+
+The fix (`P6-12`) closes it before anything is written: a plain backup run now
+opens the previous newest archive with the given passphrase first, and refuses
+with `the given passphrase does not decrypt the previous archive <name> …` —
+exit 1, no new archive, no `.partial`, no upload — unless `--rotate` (which
+intends to change the passphrase) or a first run (nothing to open). The refusal
+is pinned by `test/backup.test.ts` at both the module seam (an injected cipher)
+and through the real `age` CLI, including the untouched `status.json` error.
+
+That unit-level guard is the wrong-passphrase check; the **wrong-CREDENTIAL**
+check on the box remains the systemd-creds failure path
+(`LoadCredentialEncrypted=backup-passphrase:…` in `pupkeep-backup.service`, the
+passphrase handed through the environment, never argv), which exercises the
+operator-side provisioning this drill cannot reach from the repository.
+
 ### 9. Cleanup
 
 ```bash
