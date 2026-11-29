@@ -90,7 +90,7 @@ test("the image builds on every pull request and pushes only from a version tag"
 test("the tags come from the git ref: a semver tag plus sha-<short>", async () => {
   const workflow = declarations(await readFile(imagePath, "utf8"));
 
-  // `v0.2.0` pushes `0.2.0`, which is the reference `docker-compose.yml` names;
+  // `v0.2.1` pushes `0.2.1`, which is the reference `docker-compose.yml` names;
   // hand-written tag strings drift from the release tag, derived ones cannot.
   assert.match(
     workflow,
