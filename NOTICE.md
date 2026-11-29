@@ -30,10 +30,16 @@ code is copied.
 
 ## Pi coding agent
 
-- Package: `@earendil-works/pi-coding-agent@1.7.0`
+- Package: `@earendil-works/pi-coding-agent`
 - Licence: MIT
 - Use: development environment only. The phone runtime does not need the coding
   agent; it uses Pi Durable and Pi AI directly.
+- Version: the devcontainer tracks latest — `initializeCommand` resolves the
+  newest published release before each build and records it
+  (`.devcontainer/pi-cli.version` / `.devcontainer/pi-cli.resolved`), so no
+  fixed pin belongs in this file. `1.7.0` is the release audited when this
+  notice was written, kept as historical verification evidence, not as a
+  pin that the latest-resolved policy would contradict.
 
 ## Termux
 

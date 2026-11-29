@@ -82,43 +82,90 @@ RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
     && rm -f /tmp/cloudflared.deb \
     && cloudflared --version
 
-# The pi coding agent, exact. The enclosing workspace tracks @latest, but this
-# repo pins 1.7.0 (PLAN §5.1) and the devcontainer is the enforcement point.
-RUN npm install -g --no-audit --no-fund @earendil-works/pi-coding-agent@1.7.0 \
-    && test "$(pi --version)" = "1.7.0"
+# The version-policy gate every install layer runs first: it fails the build
+# when an exact pin no longer matches the record it is about to install from
+# (a pin moved without re-running resolve-agent-versions.sh), while a
+# "latest" policy may differ from its record; a missing or empty file fails
+# loudly instead of comparing to nothing. Offline coverage:
+# .devcontainer/assert-agent-version-record.test.sh (run by
+# check-agent-versions.sh and CI).
+COPY .devcontainer/assert-agent-version-record.sh /tmp/agent-versions/assert-agent-version-record.sh
 
-# The shared pi package (extensions + skills). pi-agent-setup.version is
+# The pi coding agent, from the recorded resolution (spec 2026-11-29, R3).
+# .devcontainer/pi-cli.version is either "latest" (npm's dist-tags.latest at
+# build time) or an exact pin; devcontainer.json's initializeCommand runs the
+# kit's resolve-agent-versions.sh before the build and writes
+# .devcontainer/pi-cli.resolved - the record this layer copies and installs.
+# Copying the version file next to the record makes a change on either side -
+# a moved pin or a moved "latest" - invalidate this cached layer on the next
+# rebuild.
+COPY .devcontainer/pi-cli.version .devcontainer/pi-cli.resolved /tmp/agent-versions/pi-cli/
+RUN version="$(cat /tmp/agent-versions/pi-cli/pi-cli.resolved)" \
+    && /tmp/agent-versions/assert-agent-version-record.sh pi-cli /tmp/agent-versions/pi-cli \
+    && npm cache clean --force \
+    && npm install -g --no-audit --no-fund "@earendil-works/pi-coding-agent@$version" \
+    && pi --version \
+    && test "$(pi --version)" = "$version"
+
+# The Mistral Vibe CLI, installed the same recorded-resolution way, from the
+# same kit run of resolve-agent-versions.sh: .devcontainer/mistral-vibe.version
+# ("latest" queries PyPI's package document, an exact pin stays offline) gives
+# .devcontainer/mistral-vibe.resolved, copied here next to its version file so
+# a change on either side invalidates this cached layer too.
+#
+# uv (the manager the Vibe CLI ships through) is installed by its official
+# installer, with every directory it would otherwise take from $HOME relocated
+# into /usr/local and /opt. This build runs as root, so the installer's
+# defaults (~/.local/bin, ~/.local/share/uv) would leave uv, the tool
+# environment and the managed Python it downloads all under /root - invisible
+# to the vscode user the container actually runs as, and `vibe` would be a
+# command only root can find. Relocated, the vibe shims in /usr/local/bin sit
+# on every user's PATH and everything they symlink into survives the layer as
+# world-readable. `--python 3.14` is the Vibe-documented install form (it keeps
+# uv off Python versions the dependencies ship no wheels for yet); uv fetches
+# that interpreter itself into UV_PYTHON_INSTALL_DIR, so no system Python is
+# touched and none is needed.
+COPY .devcontainer/mistral-vibe.version .devcontainer/mistral-vibe.resolved /tmp/agent-versions/mistral-vibe/
+RUN version="$(cat /tmp/agent-versions/mistral-vibe/mistral-vibe.resolved)" \
+    && /tmp/agent-versions/assert-agent-version-record.sh mistral-vibe /tmp/agent-versions/mistral-vibe \
+    && curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
+    && UV_TOOL_DIR=/opt/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin UV_PYTHON_INSTALL_DIR=/opt/uv/python \
+       uv tool install --python 3.14 "mistral-vibe==$version" \
+    && vibe --version \
+    && test "$(vibe --version)" = "vibe $version"
+
+# The shared pi package (extensions + skills). my-agent-setup.version is
 # either an exact stable tag or "latest"; devcontainer.json's initializeCommand
-# resolves it before the build and writes pi-agent-setup.resolved. Copying that
-# generated file makes a new release invalidate this cached clone layer. A
-# direct `docker build` without the initialize step resolves "latest" here as a
-# fallback. The clone lives outside $AGENT_DIR so a named volume cannot freeze
-# the package at the first container's copy.
-COPY .devcontainer/pi-agent-setup.* /tmp/
-ARG PI_AGENT_SETUP_TAG=latest
-RUN test "${PI_AGENT_SETUP_TAG}" = "$(tr -d '\r\n' < /tmp/pi-agent-setup.version)" \
-    && if [ ! -f /tmp/pi-agent-setup.resolved ]; then \
-         if [ "${PI_AGENT_SETUP_TAG}" = latest ]; then \
-           git ls-remote --tags --refs --sort=-v:refname \
-             https://github.com/RRiboulet/my-agent-setup.git \
-             | awk -F 'refs/tags/' '$2 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print $2; exit }' \
-             > /tmp/pi-agent-setup.resolved; \
-         else \
-           printf '%s\n' "${PI_AGENT_SETUP_TAG}" > /tmp/pi-agent-setup.resolved; \
-         fi; \
-       fi \
-    && setup_tag="$(tr -d '\r\n' < /tmp/pi-agent-setup.resolved)" \
+# resolves it before the build and writes my-agent-setup.resolved. Copying that
+# generated file makes a new release invalidate this cached clone layer. The
+# record is required, not guessed: a direct `docker build` that skips the
+# initialize step has no resolution to install from, and the gate below fails
+# it naming the missing file, rather than resolving "latest" by itself (which
+# would silently build a different release than every devcontainer run).
+# The clone lands on the STABLE real path /opt/pi-packages/
+# my-agent-setup - not a versioned directory with a symlink in front of it -
+# so $PI_PACKAGE never changes meaning and no stale versioned clone can
+# survive in an old layer. The release carries the vibe work (the installer
+# and the plugin postCreate seeds Vibe from), which the build asserts rather
+# than trusts. The clone lives outside $AGENT_DIR so a named volume cannot
+# freeze the package at the first container's copy.
+COPY .devcontainer/my-agent-setup.* /tmp/
+ARG MY_AGENT_SETUP_TAG=latest
+RUN test "${MY_AGENT_SETUP_TAG}" = "$(tr -d '\r\n' < /tmp/my-agent-setup.version)" \
+    && /tmp/agent-versions/assert-agent-version-record.sh my-agent-setup /tmp \
+    && setup_tag="$(tr -d '\r\n' < /tmp/my-agent-setup.resolved)" \
     && printf '%s\n' "${setup_tag}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' \
     && mkdir -p /opt/pi-packages \
     && git clone --depth 1 --branch "${setup_tag}" \
          https://github.com/RRiboulet/my-agent-setup.git \
-         "/opt/pi-packages/my-agent-setup-${setup_tag}" \
-    && ln -sfn "my-agent-setup-${setup_tag}" /opt/pi-packages/my-agent-setup \
+         "/opt/pi-packages/my-agent-setup" \
     && test -f /opt/pi-packages/my-agent-setup/package.json \
-    && printf '%s\n' "${setup_tag}" > "/opt/pi-packages/my-agent-setup-${setup_tag}/.pi-agent-setup-tag" \
-    && rm -f /tmp/pi-agent-setup.version /tmp/pi-agent-setup.resolved
-ENV PI_AGENT_SETUP_TAG=${PI_AGENT_SETUP_TAG}
-LABEL org.rriboulet.pi-package="${PI_AGENT_SETUP_TAG}"
+    && test -f /opt/pi-packages/my-agent-setup/scripts/install.sh \
+    && test -f /opt/pi-packages/my-agent-setup/vibe-plugin/plugin.json \
+    && printf '%s\n' "${setup_tag}" > "/opt/pi-packages/my-agent-setup/.my-agent-setup-tag" \
+    && rm -f /tmp/my-agent-setup.version /tmp/my-agent-setup.resolved
+ENV MY_AGENT_SETUP_TAG=${MY_AGENT_SETUP_TAG}
+LABEL org.rriboulet.pi-package="${MY_AGENT_SETUP_TAG}"
 
 # The github-cli feature installs gh *after* this image. Register gh as git's
 # credential helper system-wide now: the GH_TOKEN arrives from the host
@@ -130,14 +177,17 @@ RUN git config --system credential.https://github.com.helper '' \
     && git config --system credential.https://gist.github.com.helper '' \
     && git config --system credential.https://gist.github.com.helper '!/usr/bin/gh auth git-credential'
 
-# /home/vscode/.pi is a named volume. Docker copies the image's contents into a
-# fresh volume but not the mount point's own ownership, so the image creates the
-# directories pi and gh expect *owned by vscode*: the copy-up then lands
-# writable, and postCreate has only the volume root and an older volume's
-# leftovers to repair. /tmp/pupkeep-dev is the disposable development database:
-# it must not live on the 9p workspace mount (PLAN §5.2).
-RUN mkdir -p /home/vscode/.pi/agent /home/vscode/.pi/gh /tmp/pupkeep-dev \
-    && chown -R vscode:vscode /home/vscode/.pi /tmp/pupkeep-dev \
+# /home/vscode/.pi and /home/vscode/.vibe are named volumes. Docker copies the
+# image's contents into a fresh volume but not the mount point's own
+# ownership, so the image creates the directories pi, gh and Vibe expect
+# *owned by vscode*: the copy-up then lands writable, and postCreate has only
+# the volume root and an older volume's leftovers to repair. The Vibe volume
+# holds config, sessions and trust only - never credentials (spec 2026-11-29,
+# R5): Vibe reads provider keys from the process environment, so there is no
+# auth file for it to keep. /tmp/pupkeep-dev is the disposable development
+# database: it must not live on the 9p workspace mount (PLAN §5.2).
+RUN mkdir -p /home/vscode/.pi/agent /home/vscode/.pi/gh /home/vscode/.vibe /tmp/pupkeep-dev \
+    && chown -R vscode:vscode /home/vscode/.pi /home/vscode/.vibe /tmp/pupkeep-dev \
     && chmod 700 /tmp/pupkeep-dev
 
 # Stay root: every layer above installs into /usr/local or /etc, and postCreate
