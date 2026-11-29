@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { defineDoc } from "@earendil-works/pi-durable";
@@ -358,6 +358,120 @@ test("a live backup while the Harness stays open still contains the newest commi
   } finally {
     await source.close();
     await rm(source.dir, { recursive: true, force: true });
+  }
+});
+
+test("the backup job refuses a passphrase that cannot decrypt the previous archive", async () => {
+  // The 2026-11-29 drill finding: a wrong passphrase on a plain backup run was
+  // silently accepted — self-consistent encryption, exit 0, a dead archive
+  // uploaded — so the off-device set quietly became unrestorable. The guard
+  // opens the previous newest archive with the GIVEN passphrase before writing
+  // anything, and hard-errors on a mismatch.
+  const source = await seedDataDir("passphrase-guard");
+  try {
+    const first = await backupDataDir(
+      { dataDir: source.dir, passphrase: PASSPHRASE, now: new Date("2026-10-29T12:00:00Z") },
+      { cipher: keyedCipher },
+    );
+    const backupDir = join(source.dir, "backups");
+
+    const wrong = "wrong-correct-horse-battery";
+    await assert.rejects(
+      backupDataDir(
+        { dataDir: source.dir, passphrase: wrong, now: new Date("2026-10-29T12:01:00Z") },
+        { cipher: keyedCipher },
+      ),
+      new RegExp(`does not decrypt the previous archive ${basename(first.archive)}`),
+    );
+
+    // Nothing new was written: no second archive, no .partial, no staging.
+    const left = await readdir(backupDir);
+    assert.deepEqual(left.filter(isBackupArchive), [basename(first.archive)]);
+    assert.deepEqual(left.filter((name) => name.endsWith(".partial") || name.startsWith(".staging-")), []);
+  } finally {
+    await source.close();
+    await rm(source.dir, { recursive: true, force: true });
+  }
+});
+
+test("the passphrase guard lets the correct passphrase through and a first run through", async () => {
+  const source = await seedDataDir("passphrase-guard-ok");
+  try {
+    const backupDir = join(source.dir, "backups");
+    // First run, no previous archive: the guard has nothing to check.
+    const first = await backupDataDir(
+      { dataDir: source.dir, passphrase: "wrong-correct-horse-battery", now: new Date("2026-10-29T12:00:00Z") },
+      { cipher: keyedCipher },
+    );
+    // Second run with the passphrase that opens the previous archive.
+    const second = await backupDataDir(
+      { dataDir: source.dir, passphrase: "wrong-correct-horse-battery", now: new Date("2026-10-29T12:01:00Z") },
+      { cipher: keyedCipher },
+    );
+    assert.notEqual(first.archive, second.archive);
+    assert.deepEqual((await readdir(backupDir)).filter(isBackupArchive).length, 2);
+  } finally {
+    await source.close();
+    await rm(source.dir, { recursive: true, force: true });
+  }
+});
+
+test("a wrong passphrase on a real backup run exits non-zero and leaves the previous archive alone", { skip: !ageAvailable }, async () => {
+  const source = await seedDataDir("guard-cli");
+  const dir = source.dir;
+  const previous = process.env.PUPKEEP_BACKUP_PASSPHRASE;
+  try {
+    process.env.PUPKEEP_BACKUP_PASSPHRASE = PASSPHRASE;
+    assert.equal(await backupMain(["--data", dir]), 0);
+    const backupDir = join(dir, "backups");
+    const firstName = await newestArchive(backupDir);
+    assert.ok(firstName);
+
+    process.env.PUPKEEP_BACKUP_PASSPHRASE = "wrong-correct-horse-battery";
+    assert.equal(await backupMain(["--data", dir]), 1, "the wrong passphrase must exit non-zero");
+    assert.deepEqual((await readdir(backupDir)).filter(isBackupArchive), [firstName]);
+    const status = await readBackupStatus(backupDir);
+    assert.match(status?.lastError ?? "", /does not decrypt the previous archive/);
+
+    // And the correct passphrase still succeeds end to end.
+    process.env.PUPKEEP_BACKUP_PASSPHRASE = PASSPHRASE;
+    assert.equal(await backupMain(["--data", dir]), 0);
+    assert.equal((await readdir(backupDir)).filter(isBackupArchive).length, 2);
+  } finally {
+    if (previous === undefined) delete process.env.PUPKEEP_BACKUP_PASSPHRASE;
+    else process.env.PUPKEEP_BACKUP_PASSPHRASE = previous;
+    await source.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("--rotate is unaffected by the passphrase guard", { skip: !ageAvailable }, async () => {
+  const source = await seedDataDir("guard-rotate");
+  const dir = source.dir;
+  const previous = process.env.PUPKEEP_BACKUP_PASSPHRASE;
+  const previousOld = process.env.PUPKEEP_OLD_BACKUP_PASSPHRASE;
+  try {
+    process.env.PUPKEEP_BACKUP_PASSPHRASE = PASSPHRASE;
+    assert.equal(await backupMain(["--data", dir]), 0);
+    const firstName = await newestArchive(join(dir, "backups"));
+    assert.ok(firstName);
+
+    // Rotation intentionally changes the passphrase; the guard must not run.
+    process.env.PUPKEEP_OLD_BACKUP_PASSPHRASE = PASSPHRASE;
+    process.env.PUPKEEP_BACKUP_PASSPHRASE = "another-correct-horse-battery";
+    assert.equal(await backupMain(["--rotate", "--data", dir]), 0);
+    const staged = await stageArchive(join(dir, "backups", firstName), "another-correct-horse-battery");
+    await staged.cleanup();
+  } finally {
+    for (const [name, value] of [
+      ["PUPKEEP_BACKUP_PASSPHRASE", previous],
+      ["PUPKEEP_OLD_BACKUP_PASSPHRASE", previousOld],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await source.close();
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
