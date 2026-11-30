@@ -359,6 +359,28 @@ test("the baked-release upgrade proof is scripted, asserted and run by CI", asyn
   assert.match(workflow, /sh \.devcontainer\/test-vibe-upgrade\.sh/);
 });
 
+test("the hosted build resolves the agent version records before devcontainers/ci builds", async () => {
+  // `devcontainer build` never executes devcontainer.json's initializeCommand,
+  // so the gitignored <subject>.resolved records the Dockerfile COPYs are
+  // absent from the hosted build context and the build fails. The workflow
+  // must run the resolver itself (a hosted runner has the network
+  // initializeCommand relies on) and assert every record exists and is
+  // non-empty BEFORE the devcontainers/ci step builds the image.
+  const workflow = await read(".github/workflows/devcontainer.yml");
+  const resolveAt = workflow.indexOf("bash .devcontainer/resolve-agent-versions.sh");
+  assert.ok(resolveAt !== -1, "the workflow must run the resolver itself before the build");
+  for (const record of ["pi-cli", "mistral-vibe", "my-agent-setup"]) {
+    assert.match(
+      workflow,
+      new RegExp(`test -s \\.devcontainer/${record}\\.resolved`),
+      `${record}.resolved must be asserted present and non-empty`,
+    );
+  }
+  const buildAt = workflow.indexOf("devcontainers/ci@");
+  assert.ok(buildAt !== -1, "the devcontainers/ci build step must still be present");
+  assert.ok(resolveAt < buildAt, "the resolver must run before the devcontainers/ci step");
+});
+
 test("the version-policy gate is vendored, covered offline and wired into the check script", async () => {
   // The gate is vendored from the canonical kit (my-agent-setup), not
   // reimplemented: its own contract - the usage line, the latest/exact rule

@@ -53,11 +53,30 @@ jobs:
           restore-keys: |
             devcontainer-${{ runner.os }}-
 
+      # devcontainer build never executes devcontainer.json's
+      # initializeCommand, so the gitignored <subject>.resolved records the
+      # Dockerfile COPYs are absent from the hosted build context and every
+      # version/record COPY fails. Resolve them here: a hosted runner has the
+      # network the resolver needs. The three records land together or not at
+      # all; assert each is present and non-empty before building on them.
+      - name: Resolve agent version records
+        run: |
+          bash .devcontainer/resolve-agent-versions.sh
+          test -s .devcontainer/pi-cli.resolved
+          test -s .devcontainer/mistral-vibe.resolved
+          test -s .devcontainer/my-agent-setup.resolved
+
       # The three-subject, release-only model: every version file resolves
       # from a public registry or the my-agent-setup release tags, so this
       # job builds the image through initializeCommand on a hosted runner
       # like any other host, and `devc rebuild pupkeep` on the VM stays the
       # routine rebuild path.
+      #
+      # The action injects `--cache-from pupkeep-devcontainer:latest` into
+      # `devcontainer build` when imageName is set and push is not 'always'.
+      # That name has no registry and nothing local under it, so buildkit
+      # logs a failed cache-manifest import and continues - a tolerated
+      # cache miss, not an error the job fails on.
       - name: Build, create and verify
         uses: devcontainers/ci@v0.3
         with:
