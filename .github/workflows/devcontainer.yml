@@ -53,6 +53,30 @@ jobs:
           restore-keys: |
             devcontainer-${{ runner.os }}-
 
+      # devcontainer build never executes devcontainer.json's
+      # initializeCommand, so the gitignored <subject>.resolved records the
+      # Dockerfile COPYs are absent from the hosted build context and every
+      # version/record COPY fails. Resolve them here: a hosted runner has the
+      # network the resolver needs. The three records land together or not at
+      # all; assert each is present and non-empty before building on them.
+      - name: Resolve agent version records
+        run: |
+          bash .devcontainer/resolve-agent-versions.sh
+          test -s .devcontainer/pi-cli.resolved
+          test -s .devcontainer/mistral-vibe.resolved
+          test -s .devcontainer/my-agent-setup.resolved
+
+      # The three-subject, release-only model: every version file resolves
+      # from a public registry or the my-agent-setup release tags, so this
+      # job builds the image through initializeCommand on a hosted runner
+      # like any other host, and `devc rebuild pupkeep` on the VM stays the
+      # routine rebuild path.
+      #
+      # The action injects `--cache-from pupkeep-devcontainer:latest` into
+      # `devcontainer build` when imageName is set and push is not 'always'.
+      # That name has no registry and nothing local under it, so buildkit
+      # logs a failed cache-manifest import and continues - a tolerated
+      # cache miss, not an error the job fails on.
       - name: Build, create and verify
         uses: devcontainers/ci@v0.3
         with:
@@ -91,13 +115,30 @@ jobs:
             test -d node_modules
             test -d /tmp/pupkeep-dev
             test "$(node --version | cut -d. -f1)" = "v24"
-            test "$(pi --version)" = "1.7.0"
+            # Both CLIs are checked against the records initializeCommand
+            # resolved before the build - the latest-tracking policy's
+            # statement of what this image was built for, not a hardcoded
+            # number.
+            test "$(pi --version)" = "$(tr -d '[:space:]' < .devcontainer/pi-cli.resolved)"
+            test "$(vibe --version)" = "vibe $(tr -d '[:space:]' < .devcontainer/mistral-vibe.resolved)"
             gh --version | grep '2.103.2' >/dev/null
             cloudflared --version | grep '2026.10.5' >/dev/null
-            for tool in age expect jq openssl rclone rg sqlite3 tar tmux; do
+            for tool in age expect jq openssl rclone rg sqlite3 tar tmux uv; do
               command -v "$tool" >/dev/null
             done
-            test "$(cat /opt/pi-packages/my-agent-setup/.pi-agent-setup-tag)" = "$(tr -d '[:space:]' < .devcontainer/pi-agent-setup.resolved)"
+            test "$(cat /opt/pi-packages/my-agent-setup/.my-agent-setup-tag)" = "$(tr -d '[:space:]' < .devcontainer/my-agent-setup.resolved)"
+            test -f /opt/pi-packages/my-agent-setup/scripts/install.sh
+            test -f /opt/pi-packages/my-agent-setup/vibe-plugin/plugin.json
             pi list 2>/dev/null | grep 'my-agent-setup' >/dev/null
-            sh .devcontainer/check-pi-agent-setup.sh
+            # The vibe volume is seeded from the baked release package: the
+            # parent default and the plugin link, straight out of the image.
+            grep -q 'active_model = "zai-glm-5-3"' /home/vscode/.vibe/config.toml
+            test -f /home/vscode/.vibe/plugins/my-agent-vibe/plugin.json
+            # The upgrade proof: a disposable HOME carrying the stale layout
+            # the retired /agent-setup-vibe mount seeded is migrated onto the
+            # baked release by the REAL installer, through seed-vibe.sh - in
+            # its own temporary HOME, so the volume postCreate just seeded is
+            # never touched.
+            sh .devcontainer/test-vibe-upgrade.sh
+            sh .devcontainer/check-agent-versions.sh
             npm test

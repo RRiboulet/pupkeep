@@ -3,7 +3,7 @@
   "dockerComposeFile": "docker-compose.yml",
   "service": "devcontainer",
   "workspaceFolder": "/workspace",
-  "initializeCommand": "sh .devcontainer/setup-shared-pi-state.sh && sh .devcontainer/resolve-pi-agent-setup.sh",
+  "initializeCommand": "sh .devcontainer/setup-shared-pi-state.sh && sh .devcontainer/resolve-agent-versions.sh",
   "postCreateCommand": "bash .devcontainer/postCreate.sh",
   "forwardPorts": [
     8787
@@ -20,8 +20,10 @@
     "PUPKEEP_ACCESS": "lan",
     "PI_TRUE_COLOR": "1",
     "COLORTERM": "truecolor",
+    "VIBE_HOME": "/home/vscode/.vibe",
     "OPENCODE_API_KEY": "${localEnv:OPENCODE_API_KEY}",
     "OPENROUTER_API_KEY": "${localEnv:OPENROUTER_API_KEY}",
+    "MISTRAL_API_KEY": "${localEnv:MISTRAL_API_KEY}",
     "BRAVE_API_KEY": "${localEnv:BRAVE_API_KEY}",
     "TYPESAFE_API_KEY": "${localEnv:TYPESAFE_API_KEY}",
     "GH_TOKEN": "${localEnv:GH_TOKEN}"

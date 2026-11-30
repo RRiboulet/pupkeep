@@ -30,7 +30,8 @@ Durable is explicitly experimental; every dependency is pinned.
 | Tailscale | free personal plan, 2026-10-28 | Stable private tailnet access; HTTP. No Serve/Funnel control **found** in the Android app 1.104.2 (P0-03: feature-label scan of the installed APK plus an exit-node/`ExitNodeOption` cross-check, not a protocol-level test), so Tailscale stays HTTP. |
 | Termux | current F-Droid packages | Node 24/26, `cloudflared`, `termux-api`, `termux-wake-lock`, Termux:Boot, `termux-services` |
 | `my-agent-setup` | latest stable release, resolved at build | Shared pi coding-agent extensions and skills for development |
-| pi coding agent | `1.7.0` | Development environment only |
+| pi coding agent | latest, resolved and recorded at build | Development environment only |
+| Mistral Vibe (`mistral-vibe`) | latest, resolved and recorded at build | Development agent CLI beside pi (uv-managed) |
 | `RRiboulet/pidabl` | — | **Not used.** The embedded-rootfs Android route was rejected. |
 
 Sources that conflict or need confirmation are called out as **spike** or
@@ -466,8 +467,15 @@ No `android/`, no `bootstrap/`, no `rootfs`, no Gradle, no APK.
   copy for HTTPS testing, deliberately left when `P6-08` deleted the
   `cloudflare` mode and the phone's installer fetch; it has to build on a laptop
   and on an arm64 host alike.
-- **pi coding agent `1.7.0`**, pin exact. The Dockerfile installs it globally
-  and asserts `pi --version` at build time.
+- **pi coding agent and Mistral Vibe, latest-tracking** (revised from the
+  exact `1.7.0` pin by the mistral-vibe-harness kit adoption, spec
+  2026-11-29, R3): `initializeCommand` resolves both CLIs before each build
+  from `.devcontainer/pi-cli.version` / `.devcontainer/mistral-vibe.version`
+  and records them; the Dockerfile installs the recorded versions and asserts
+  `pi --version` / `vibe --version` at build time. Vibe ships through **uv**,
+  installed with its official installer relocated into `/usr/local` and
+  `/opt/uv` so the `vscode` user (not root) sees the tools. `postCreate.sh`
+  fails if the running image disagrees with the records.
 - The shared package (`my-agent-setup`) is **not** declared in this repo's
   `.pi/settings.json`: when pupkeep sits inside a workspace that already loads
   those extensions, a second declaration loads every extension twice and
@@ -478,8 +486,16 @@ No `android/`, no `bootstrap/`, no `rootfs`, no Gradle, no APK.
   without `--no-cache`. `postCreate.sh` declares that absolute path in the
   container's *personal* pi settings in the `pupkeep-pi-config` volume. An exact
   stable tag remains supported by setting both the version file and Dockerfile
-  ARG. Bump pi independently when it moves.
+  ARG.
 - Persistent `pi-config` volume at `/home/vscode/.pi`.
+- Persistent, private **`pupkeep-vibe-config` volume at `/home/vscode/.vibe`**
+  for Mistral Vibe state (config, sessions, trust — never credentials, which
+  arrive only through `containerEnv`). `postCreate.sh` seeds it idempotently
+  through the vendored `seed-vibe.sh`: the skills, the routing snippet, the
+  plugin, `active_model = "zai-glm-5-3"` and trust for `/workspace`. The
+  seeding source is the `my-agent-setup` release the image bakes at
+  `/opt/pi-packages/my-agent-setup` - the same recorded release pi loads - so
+  one release feeds both agents and no host checkout is mounted.
 - Optional Docker-in-Docker only for testing the VPS fallback. Not required for
   the phone host.
 
@@ -493,8 +509,9 @@ No Android SDK, JDK, Gradle or NDK.
 - `npm ci`.
 - `tsc --noEmit`.
 - `node --test` (empty or smoke at first).
-- Check Node major 24, pi `1.7.0`, cloudflared `2026.10.5`, and
-  `sqlite3`/`rclone`/`tmux`/`gh`/`jq`/`openssl`/`age`/`expect`/`tar`.
+- Check Node major 24, pi and `vibe` against their recorded resolutions,
+  cloudflared `2026.10.5`, and
+  `sqlite3`/`rclone`/`tmux`/`gh`/`jq`/`openssl`/`age`/`expect`/`tar`/`uv`.
 - Print: `npm start -- --access local --data /tmp/pupkeep-dev`.
 - Do not clobber pi settings, `.env`, `~/.pupkeep`.
 - Keep the dev database in `/tmp` or a named volume, never on the 9p workspace
@@ -2346,8 +2363,20 @@ that the partner is reached out-of-app is gated on P0-10.
       reported Node `24.22.1`, pi `1.5.0`, gh `2.103.2`, cloudflared
       `2026.10.5`, sqlite3 `3.40.1`, rclone `1.60.1`, the shared package
       `v1.9.0`, and **201/201 tests** (run `40947860932`). Those two package
-      versions are that run's record; the current policy is pi `1.7.0` and
-      `my-agent-setup` **latest stable**. **Follow-up:** the
+      versions are that run's record. **Revised by the mistral-vibe-harness kit
+      adoption (2026-11-29, ticket 08):** the version policy is now
+      latest-tracking for both CLIs (pi and Mistral Vibe) plus the
+      `my-agent-setup` release, each resolved before the build and recorded in
+      an ignored `.resolved` stamp by the vendored
+      `.devcontainer/resolve-agent-versions.sh` (replacing
+      `resolve-pi-agent-setup.sh`); the image gains the uv + Vibe layers, the
+      private `pupkeep-vibe-config` volume and `MISTRAL_API_KEY`/
+      `VIBE_HOME` in `containerEnv`, and `postCreate.sh` seeds the Vibe side
+      from the recorded vibe-side source. **Revised again by the release-only
+      model:** that transitional source is retired - the seeding reads the
+      baked release at `/opt/pi-packages/my-agent-setup` (§5.1), so no host
+      checkout is mounted and one release feeds both agents.
+      **Follow-up:** the
       `~/.vscode-server` fix (§5.1) renames the base image's uid-1000 `node`
       user to `vscode`, adds a seventh guard, and makes this job reproduce VS
       Code's first `mkdir` as `vscode` *before* `postCreate`, with the CLI's uid

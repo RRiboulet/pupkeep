@@ -121,13 +121,15 @@ scripts; `test/` for `node --test`; `deploy/` and `Dockerfile` for the box, with
 
 **No pi package is declared in this repo on purpose.** The devcontainer image
 bakes `my-agent-setup` at the release selected by
-`.devcontainer/pi-agent-setup.version`
+`.devcontainer/my-agent-setup.version`
 under `/opt/pi-packages/my-agent-setup`, and `postCreate.sh` declares that baked
 path in the container's own agent settings. Declaring it in `.pi/settings.json`
 as well would make every extension load twice — the first version of this repo
 did, and subagents launched in this directory failed at startup with
-`Flag "--attach-subagent" conflicts with …`. The pi runtime the plan pins is
-`1.7.0`, enforced by the devcontainer (P1-02) rather than by a file here.
+`Flag "--attach-subagent" conflicts with …`. The pi and Mistral Vibe CLIs both
+track latest through their recorded resolutions (`.devcontainer/pi-cli.version`
+and `.devcontainer/mistral-vibe.version`, resolved at build time), enforced by
+the devcontainer rather than by a file here.
 
 **The development agent is not the product agent, and they must never be
 confused.** The pi coding agent used to build this repo has shell, file and web
@@ -146,11 +148,13 @@ single major that would make one of the two environments non-conforming.
 
 `.devcontainer/` builds from
 `mcr.microsoft.com/devcontainers/javascript-node:24-bookworm` and installs Node
-24, pi coding agent `1.7.0`, sqlite3, cloudflared, rclone, tmux, gh, jq, age,
-expect and the rest of the host tooling. Open the repo with the Dev Containers
-extension; `postCreate.sh` runs `npm ci`, installs the Chromium the render checks
-drive, then `npm run typecheck` and `npm test`, and seeds `.env` only when it is
-absent.
+24, the pi coding agent and Mistral Vibe at their recorded latest resolutions
+(resolved before each build by `.devcontainer/resolve-agent-versions.sh`, which
+also resolves the `my-agent-setup` release), uv, sqlite3, cloudflared, rclone,
+tmux, gh, jq, age, expect and the rest of the host tooling. Open the repo with
+the Dev Containers extension; `postCreate.sh` runs `npm ci`, installs the
+Chromium the render checks drive, then `npm run typecheck` and `npm test`, and
+seeds `.env` only when it is absent.
 
 On a host with no editor — the phone-hosted or headless case — use `devc` from
 `my-agent-setup` instead, which is the same `devcontainer up` plus an interactive
@@ -174,6 +178,17 @@ from a phone reaches the dev server without opening a port to the internet.
   `GH_TOKEN` also arrive from the host environment through `${localEnv:...}`
   (`devc` sources `~/.config/devc/env`); no other container shares this volume. gh is pinned to
   `2.103.2`.
+- Mistral Vibe runs beside pi with the same private-volume discipline and one
+  deliberate difference: its `pupkeep-vibe-config` volume at
+  `/home/vscode/.vibe` never holds credentials. Vibe reads provider keys from
+  the process environment (`MISTRAL_API_KEY` arrives through
+  `devcontainer.json`), so the volume carries only config, sessions and trust,
+  seeded idempotently by `postCreate.sh` through the vendored `seed-vibe.sh`:
+  the 32 skills, the routing snippet in `~/.vibe/AGENTS.md`, the
+  `my-agent-vibe` plugin, `active_model = "zai-glm-5-3"` and trust for
+  `/workspace`. The seeding source is the `my-agent-setup` release the image
+  bakes at `/opt/pi-packages/my-agent-setup` - the same recorded release pi
+  loads - so one release feeds both agents and no host checkout is mounted.
 - `npm start` reads `.env` with `--env-file-if-exists`; a real environment
   variable wins over the file. The container installs the cloudflared build for
   its own architecture (amd64 or arm64), each pinned by SHA-256. That copy is for
@@ -185,8 +200,12 @@ from a phone reaches the dev server without opening a port to the internet.
   settings; it is deliberately not declared in `.pi/settings.json`, which would
   load every extension twice. The host initialize step resolves the release and
   writes an ignored stamp, so a normal rebuild refreshes it without `--no-cache`.
-  `sh .devcontainer/check-pi-agent-setup.sh` (also run by CI) fails when the
-  policy, resolver, Dockerfile, resolution stamp and running image disagree.
+  `sh .devcontainer/check-agent-versions.sh` (also run by CI) is the offline
+  guard for that wiring: it fails when the policy files, resolver, Dockerfile,
+  compose or postCreate drift from the layout above, and it runs the vendored
+  sh test suites. It cannot see the running image - the installed CLIs and the
+  baked release are checked at build time (Dockerfile) and create time
+  (`postCreate.sh`) against the recorded resolutions instead.
 - Port 8787 is published on the host's loopback (`127.0.0.1:8787:8787`), which is
   what makes the dev server reachable from outside the container; `forwardPorts`
   alone does nothing headless. Reach it from a phone with `ssh -L
