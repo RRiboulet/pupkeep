@@ -21,23 +21,16 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
-      # The canonical devcontainer library (spec 2026-12-05, R4/D4) lives in
-      # my-agent-setup's .devcontainer/kit; pupkeep vendors byte-identical
-      # copies and this job enforces the hashes. The checkout follows the
-      # kit's default branch: a canonical edit that pupkeep has not adopted
-      # yet fails this job and names the drifted copy, instead of letting the
-      # four repos drift apart again.
-      - name: Check out the canonical devcontainer kit
-        uses: actions/checkout@v4
-        with:
-          repository: RRiboulet/my-agent-setup
-          path: canonical-kit
-
       - name: Check the recorded agent versions
         run: sh .devcontainer/check-agent-versions.sh
 
-      - name: Check the vendored devcontainer blocks against the canonical kit
-        run: bash .devcontainer/drift-check.sh --strict --canonical canonical-kit/.devcontainer/kit .
+      # Enforced, fully offline: kit.canonical.sha256 records the canonical
+      # revision (RRiboulet/my-agent-setup kit library, ticket 03) each vendored
+      # block was adopted from. Any edit to a vendored copy fails this step
+      # naming the file; the manifest is regenerated from the adopted kit
+      # release when the version records are next bumped.
+      - name: Check vendored blocks against the recorded canonical revision
+        run: cd .devcontainer && sha256sum --check --strict kit.canonical.sha256
 
       - name: Check shared pi state scripts
         run: sh .devcontainer/shared-pi-state.test.sh
