@@ -109,11 +109,11 @@ and records it in the container's own agent settings; declaring it here as well
 would load every extension twice — the first attempt did exactly that and
 subagents launched in this directory died with a duplicate-flag error at startup.
 
-The version policy is `latest` for both CLIs (spec 2026-11-29, R3):
+The version policy is `latest` for the pi CLI and the kit package it loads
+(spec 2026-11-29, R3):
 `initializeCommand` runs `.devcontainer/resolve-agent-versions.sh` before each
 build and writes one ignored `.resolved` record per subject, so
-`devc rebuild pupkeep` picks up a new release without `--no-cache`. The
-To pin
+`devc rebuild pupkeep` picks up a new release without `--no-cache`. To pin
 any subject exactly, change its
 `.devcontainer/<subject>.version` (and the Dockerfile's
 `ARG MY_AGENT_SETUP_TAG=` for the pi package), run

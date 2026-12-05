@@ -14,8 +14,8 @@ Added:
   `.resolved` records; the Dockerfile installs from the records and asserts
   them at build time, so a moved pin or a moved "latest" invalidates the cached
   layer instead of silently drifting.
-- **Both agent CLIs track latest through their records (spec R3), replacing
-  the hardcoded pi `1.7.0` pin.** `postCreate.sh`
+- **The pi CLI and its kit package track latest through their records
+  (spec R3), replacing the hardcoded pi `1.7.0` pin.** `postCreate.sh`
   fails loudly if the running image disagrees with any record.
 - **The image clones the resolved `my-agent-setup` release from GitHub
   straight to the stable real path `/opt/pi-packages/my-agent-setup` (no
@@ -30,6 +30,12 @@ Added:
   mount, the baked package declaration, the theme, trust and model catalogue —
   are untouched, and `test/devcontainer.test.ts` guards the new wiring the way
   it guarded the old.
+
+Removed:
+
+- The Mistral Vibe layer from the devcontainer (spec 2026-12-05, A1): the
+  my-agent-setup kit dropped vibe-plugin in v3.0.0, so a 'latest' resolution
+  left the Vibe build dead on arrival.
 
 ## v0.2.1 — 2026-11-29
 

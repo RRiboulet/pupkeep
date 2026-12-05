@@ -28,7 +28,7 @@
 # directory and move into place only after all succeed, so a failing run never
 # mixes fresh and stale records, and a successful re-run overwrites the
 # records in place (idempotent).
-#set -eu
+set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 devc="$root/.devcontainer"
