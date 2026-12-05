@@ -1,4 +1,4 @@
-# The image bakes both agent CLIs and the my-agent-setup release from the
+# The image bakes the pi CLI and the my-agent-setup release from the
 # checkout's recorded-resolution policy (an exact pin or latest). This is the
 # cheap, offline check that the resolver, Dockerfile, compose and postCreate
 # agree; building the image is `devc rebuild <project>`'s job on the VM.
@@ -24,5 +24,16 @@ jobs:
       - name: Check the recorded agent versions
         run: sh .devcontainer/check-agent-versions.sh
 
+      # Enforced, fully offline: kit.canonical.sha256 records the canonical
+      # revision (RRiboulet/my-agent-setup kit library, ticket 03) each vendored
+      # block was adopted from. Any edit to a vendored copy fails this step
+      # naming the file; the manifest is regenerated from the adopted kit
+      # release when the version records are next bumped.
+      - name: Check vendored blocks against the recorded canonical revision
+        run: cd .devcontainer && sha256sum --check --strict kit.canonical.sha256
+
       - name: Check shared pi state scripts
         run: sh .devcontainer/shared-pi-state.test.sh
+
+      - name: Check the vendored volume-prep step
+        run: sh .devcontainer/prepare-pi-config-volume.test.sh

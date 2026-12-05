@@ -11,14 +11,6 @@ services:
       # directory, so renaming or moving the repo would silently point pi at an
       # empty volume and look like every session and login had been lost.
       - pupkeep-pi-config:/home/vscode/.pi
-      # This container's Vibe state is private to it too, with one deliberate
-      # difference from the pi volume: it never holds credentials. Vibe reads
-      # provider keys from the process environment (MISTRAL_API_KEY arrives
-      # from the host environment through devcontainer.json), so there is no
-      # auth file on this volume to keep, migrate or lose - only config,
-      # sessions and trust. Explicit name for the same reason as
-      # pupkeep-pi-config above.
-      - pupkeep-vibe-config:/home/vscode/.vibe
     command: sleep infinity
     user: vscode
     # host.docker.internal resolves to the host's docker gateway; /voice's ssh
@@ -39,5 +31,3 @@ services:
 volumes:
   pupkeep-pi-config:
     name: pupkeep-pi-config
-  pupkeep-vibe-config:
-    name: pupkeep-vibe-config

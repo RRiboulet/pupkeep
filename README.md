@@ -126,10 +126,9 @@ under `/opt/pi-packages/my-agent-setup`, and `postCreate.sh` declares that baked
 path in the container's own agent settings. Declaring it in `.pi/settings.json`
 as well would make every extension load twice — the first version of this repo
 did, and subagents launched in this directory failed at startup with
-`Flag "--attach-subagent" conflicts with …`. The pi and Mistral Vibe CLIs both
-track latest through their recorded resolutions (`.devcontainer/pi-cli.version`
-and `.devcontainer/mistral-vibe.version`, resolved at build time), enforced by
-the devcontainer rather than by a file here.
+`Flag "--attach-subagent" conflicts with …`. The pi CLI tracks latest through its recorded resolution
+(`.devcontainer/pi-cli.version`, resolved at build time), enforced by the
+devcontainer rather than by a file here.
 
 **The development agent is not the product agent, and they must never be
 confused.** The pi coding agent used to build this repo has shell, file and web
@@ -148,10 +147,10 @@ single major that would make one of the two environments non-conforming.
 
 `.devcontainer/` builds from
 `mcr.microsoft.com/devcontainers/javascript-node:24-bookworm` and installs Node
-24, the pi coding agent and Mistral Vibe at their recorded latest resolutions
-(resolved before each build by `.devcontainer/resolve-agent-versions.sh`, which
-also resolves the `my-agent-setup` release), uv, sqlite3, cloudflared, rclone,
-tmux, gh, jq, age, expect and the rest of the host tooling. Open the repo with
+24 and the pi coding agent at its recorded latest resolution (resolved before
+each build by `.devcontainer/resolve-agent-versions.sh`, which also resolves
+the `my-agent-setup` release), sqlite3, cloudflared, rclone, tmux, gh, jq,
+age, expect and the rest of the host tooling. Open the repo with
 the Dev Containers extension; `postCreate.sh` runs `npm ci`, installs the
 Chromium the render checks drive, then `npm run typecheck` and `npm test`, and
 seeds `.env` only when it is absent.
@@ -178,17 +177,6 @@ from a phone reaches the dev server without opening a port to the internet.
   `GH_TOKEN` also arrive from the host environment through `${localEnv:...}`
   (`devc` sources `~/.config/devc/env`); no other container shares this volume. gh is pinned to
   `2.103.2`.
-- Mistral Vibe runs beside pi with the same private-volume discipline and one
-  deliberate difference: its `pupkeep-vibe-config` volume at
-  `/home/vscode/.vibe` never holds credentials. Vibe reads provider keys from
-  the process environment (`MISTRAL_API_KEY` arrives through
-  `devcontainer.json`), so the volume carries only config, sessions and trust,
-  seeded idempotently by `postCreate.sh` through the vendored `seed-vibe.sh`:
-  the 32 skills, the routing snippet in `~/.vibe/AGENTS.md`, the
-  `my-agent-vibe` plugin, `active_model = "zai-glm-5-3"` and trust for
-  `/workspace`. The seeding source is the `my-agent-setup` release the image
-  bakes at `/opt/pi-packages/my-agent-setup` - the same recorded release pi
-  loads - so one release feeds both agents and no host checkout is mounted.
 - `npm start` reads `.env` with `--env-file-if-exists`; a real environment
   variable wins over the file. The container installs the cloudflared build for
   its own architecture (amd64 or arm64), each pinned by SHA-256. That copy is for

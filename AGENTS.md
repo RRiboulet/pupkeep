@@ -90,7 +90,7 @@ is the spend ledger: a paid model's message is refused at the monthly cap while 
 free one still runs.
 The partner-delivery claim is gated on P0-10 and is unproven. G1's host-side criteria are covered by
 `test/e2e.test.ts` and `test/setup.test.ts`.
-The devcontainer is `.devcontainer/` (Node 24, pi and Mistral Vibe at their
+The devcontainer is `.devcontainer/` (Node 24 and the pi coding agent at their
 recorded latest resolutions, uv, sqlite3/cloudflared/rclone/tmux/gh, plus the
 host tools); `postCreate.sh` runs `npm ci`, typecheck and the tests. Its
 `cloudflared` is the dev container's own HTTPS-testing tool (`P6-08` left it
@@ -109,16 +109,11 @@ and records it in the container's own agent settings; declaring it here as well
 would load every extension twice — the first attempt did exactly that and
 subagents launched in this directory died with a duplicate-flag error at startup.
 
-The version policy is `latest` for both CLIs (spec 2026-11-29, R3):
+The version policy is `latest` for the pi CLI and the kit package it loads
+(spec 2026-11-29, R3):
 `initializeCommand` runs `.devcontainer/resolve-agent-versions.sh` before each
 build and writes one ignored `.resolved` record per subject, so
-`devc rebuild pupkeep` picks up a new release without `--no-cache`. The
-subjects are `pi-cli` (npm), `mistral-vibe` (PyPI) and `my-agent-setup` (the
-pi package release). The release baked into the image carries the vibe work,
-so there is no fourth, vibe-side subject: the transitional `agent-setup-vibe`
-branch pin and the `/agent-setup-vibe` mount are retired, and `postCreate.sh`
-seeds the private `pupkeep-vibe-config` volume (skills, routing snippet,
-plugin) from the baked package at `/opt/pi-packages/my-agent-setup`. To pin
+`devc rebuild pupkeep` picks up a new release without `--no-cache`. To pin
 any subject exactly, change its
 `.devcontainer/<subject>.version` (and the Dockerfile's
 `ARG MY_AGENT_SETUP_TAG=` for the pi package), run

@@ -20,5 +20,4 @@ coverage/
 .devcontainer/.cache/
 # Generated before a devcontainer build; records the resolved versions.
 .devcontainer/pi-cli.resolved
-.devcontainer/mistral-vibe.resolved
 .devcontainer/my-agent-setup.resolved
