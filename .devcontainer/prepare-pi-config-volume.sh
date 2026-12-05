@@ -86,8 +86,18 @@ fi
 
 # Repair an entry we can reach as its owner with plain chmod; a foreign-owned
 # entry needs the privilege prefix. Both run BEFORE any write into the volume.
+# Foreign ownership also hides INSIDE our own tree — the ticket-08 sweep
+# found a user-owned volume carrying root-owned sub-entries (a file, a
+# directory, a 000 lockdir) that the chmod branch silently left unrepaired
+# (chmod on a foreign-owned child fails EPERM), so the tree is also scanned
+# for entries belonging to another user; those are adopted via the privilege
+# prefix, or the step fails loudly when none is available — never a silent
+# exit 0 with the poison still in place. Detection is unprivileged and safe:
+# chmod has already made every entry we own traversable, so find reaches the
+# first foreign entry through our own tree and lstat (symlinks not followed)
+# answers who owns it.
 repair() {
-	local path=$1
+	local path=$1 foreign
 	if [ "$uid" = 0 ]; then
 		: # root writes everywhere; no repair needed
 	elif [ -O "$path" ]; then
@@ -96,6 +106,19 @@ repair() {
 		# chmod does not follow symlinks; the 2>/dev/null swallows the error
 		# a dangling symlink causes, which repair must survive by design.
 		chmod -R u+rwX -- "$path" 2>/dev/null || true
+		foreign="$(find "$path" ! -uid "$uid" -print -quit 2>/dev/null || true)"
+		if [ -n "$foreign" ]; then
+			if [ -n "$SUDO_PREFIX" ]; then
+				$SUDO_PREFIX chown -R -- "$owner:$group" "$path"
+				# Adoption does not touch modes: the chmod above could not
+				# reach the foreign entries, so it runs again now that they
+				# are ours.
+				chmod -R u+rwX -- "$path" 2>/dev/null || true
+			else
+				echo "prepare-pi-config-volume: $path contains entries owned by another user, e.g. $foreign, and no sudo is available to repair them (set PI_PREP_SUDO to the privilege prefix)" >&2
+				return 1
+			fi
+		fi
 	elif [ -n "$SUDO_PREFIX" ]; then
 		$SUDO_PREFIX chown -R -- "$owner:$group" "$path"
 	else

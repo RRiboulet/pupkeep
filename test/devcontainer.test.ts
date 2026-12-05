@@ -331,11 +331,14 @@ test("the shared devcontainer blocks are vendored canonical copies and drift-che
   }
 
   const workflow = await read(".github/workflows/agent-versions-pin.yml");
-  assert.match(workflow, /repository: RRiboulet\/my-agent-setup/, "CI must check out the canonical kit");
+  // The kit checkout step is gone: enforcement is fully offline now, against
+  // kit.canonical.sha256 — the manifest of the canonical revision each vendored
+  // block was adopted from (ticket 07; 38139ed). Any edit to a vendored copy
+  // fails this step naming the file.
   assert.match(
     workflow,
-    /drift-check\.sh --strict --canonical canonical-kit\/\.devcontainer\/kit \./,
-    "CI must enforce the vendored blocks against the canonical kit",
+    /cd \.devcontainer && sha256sum --check --strict kit\.canonical\.sha256/,
+    "CI must check the vendored blocks against the recorded canonical revision",
   );
   assert.match(workflow, /prepare-pi-config-volume\.test\.sh/, "CI must run the vendored volume-prep suite");
 });

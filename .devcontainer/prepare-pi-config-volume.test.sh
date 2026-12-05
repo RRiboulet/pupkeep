@@ -12,7 +12,9 @@
 #   4. the directory discipline holds: umask 077, dirs 700, files it seeds 600.
 #
 # Root-owned entries cannot be produced in this worker (sudo is not delegated
-# here), so the root-owned case runs only when `sudo -n true` works and is
+# here), so the root-owned cases run only when a privilege source exists —
+# `sudo -n true` for the whole-volume case, or a rootful docker daemon (image
+# alpine:latest, no pull) for the root-owned SUB-entries case — and are
 # reported as SKIPPED otherwise; the permission-poison analog (entries locked
 # against the owner) is always exercised.
 set -eu
@@ -198,6 +200,106 @@ if command -v sudo >/dev/null 2>&1 && [ "$(sudo -n id -u 2>/dev/null || true)" =
 else
 	SKIPPED=1
 	echo "skip 5 - root-owned volume case needs sudo, which this worker does not delegate"
+fi
+
+# --- 5b. root-owned SUB-entries under a user-owned volume root ---------------
+# The ticket-08 sweep poisoned a consumer volume the other way round from
+# case 5: the volume ROOT was user-owned but carried root-owned entries
+# underneath (a file, a directory, a 000 lockdir) — and prep exited 0 leaving
+# every one of them unrepaired, because the `[ -O ]` repair branch only
+# chmods and chmod on a foreign-owned child fails EPERM, silently swallowed.
+# This case builds that exact shape. Creating foreign-owned entries needs
+# privilege: a rootful docker daemon (image alpine:latest, never pulled)
+# plays both poisoner and PI_PREP_SUDO privilege prefix when delegated sudo
+# is absent; the case is skipped when neither exists.
+if docker info >/dev/null 2>&1 && docker image inspect alpine:latest >/dev/null 2>&1; then
+	sub="$tmp/subpoison/pi"
+	agent5b="$sub/.pi/agent"
+	bash "$prep" "$sub/.pi" >/dev/null 2>&1
+	printf '%s\n' '{"poison":true}' >"$agent5b/ticket08-poison.txt"
+	mkdir -p "$agent5b/ticket08-poison-dir" "$agent5b/ticket08-lockdir"
+	# a root-owned dangling link matching a shared-state path exactly: pruned
+	ln -s /shared-pi-state/auth.json "$agent5b/auth.json"
+	# a root-owned dangling link pointing somewhere unknown: NEVER pruned
+	ln -s /nowhere/else.json "$agent5b/unknown.json"
+	docker run --rm -v "$agent5b:/agent" alpine sh -c '
+		chown -R root:root /agent/ticket08-poison.txt /agent/ticket08-poison-dir \
+			/agent/ticket08-lockdir /agent/auth.json /agent/unknown.json
+		chmod 000 /agent/ticket08-lockdir
+	' >/dev/null 2>&1
+	[ "$(stat -c %u "$agent5b/ticket08-poison.txt")" = 0 ] || {
+		echo 'setup: the poison did not come out root-owned (the docker chown failed)' >&2
+		exit 1
+	}
+
+	# Without a privilege prefix the step must fail loudly, not exit 0 with
+	# the poison still in place (the silent behavior the sweep caught).
+	expect_fail env PI_PREP_SUDO= bash "$prep" "$sub/.pi"
+
+	# With a privilege prefix it repairs: ownership and modes come back, the
+	# poison's content survives, and the exact-match pruning discipline holds
+	# for root-owned links too (repair runs before any write, pruning included).
+	fakesudo="$tmp/fake-sudo"
+	cat >"$fakesudo" <<'EOF'
+#!/bin/sh
+# A PI_PREP_SUDO privilege prefix for workers without delegated sudo: run
+# the chown inside a rootful docker container, bind-mounting the target path
+# onto itself so the ownership change lands on the host. Only the invocation
+# shape prepare-pi-config-volume.sh emits is supported.
+set -eu
+[ "${1:-}" = chown ] && [ "${2:-}" = -R ] && [ "${3:-}" = -- ] || {
+	echo "fake-sudo: unsupported invocation: $*" >&2
+	exit 64
+}
+spec=$4
+path=$5
+# The container does not know the host's user names; resolve numerically.
+u=$(getent passwd "${spec%%:*}" | cut -d: -f3)
+g=$(getent group "${spec##*:}" | cut -d: -f3)
+exec docker run --rm -v "$path:$path" alpine chown -R -- "$u:$g" "$path"
+EOF
+	chmod +x "$fakesudo"
+	PI_PREP_SUDO="$fakesudo" bash "$prep" "$sub/.pi" >"$tmp/out" 2>"$tmp/err" || {
+		echo "prep failed on root-owned sub-entries: $(cat "$tmp/err")" >&2
+		exit 1
+	}
+	[ "$(stat -c %u "$agent5b/ticket08-poison.txt")" = "$(id -u)" ] || {
+		echo 'the root-owned file was not repaired to the running user' >&2
+		exit 1
+	}
+	[ "$(cat "$agent5b/ticket08-poison.txt")" = '{"poison":true}' ] || {
+		echo 'the repaired file lost its content' >&2
+		exit 1
+	}
+	[ -w "$agent5b/ticket08-poison-dir" ] || {
+		echo 'the root-owned directory was not made writable' >&2
+		exit 1
+	}
+	[ "$(stat -c %a "$agent5b/ticket08-lockdir")" = 700 ] || {
+		echo "the root-owned 000 lockdir was not made usable (mode $(stat -c %a "$agent5b/ticket08-lockdir"))" >&2
+		exit 1
+	}
+	[ ! -L "$agent5b/auth.json" ] || {
+		echo 'a root-owned exact-match dangling link was not pruned' >&2
+		exit 1
+	}
+	[ -L "$agent5b/unknown.json" ] || {
+		echo 'a root-owned unknown dangling symlink was deleted' >&2
+		exit 1
+	}
+	# and the repaired volume converges: a second run changes nothing
+	snapshot "$sub/.pi" >"$tmp/sub-first"
+	PI_PREP_SUDO="$fakesudo" bash "$prep" "$sub/.pi" >/dev/null 2>&1
+	snapshot "$sub/.pi" >"$tmp/sub-second"
+	cmp -s "$tmp/sub-first" "$tmp/sub-second" || {
+		diff "$tmp/sub-first" "$tmp/sub-second" >&2
+		echo 'a second prep run changed the repaired volume' >&2
+		exit 1
+	}
+	echo "ok 5b - root-owned sub-entries under a user-owned volume: repaired with privilege, failed loudly without"
+else
+	SKIPPED=1
+	echo "skip 5b - root-owned sub-entry case needs a rootful docker with the alpine:latest image, which this worker lacks"
 fi
 
 # --- 6. refusals: no agent dir argument, unknown seed source -----------------
