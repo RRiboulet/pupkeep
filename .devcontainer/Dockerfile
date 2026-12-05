@@ -157,6 +157,22 @@ RUN mkdir -p /home/vscode/.pi/agent /home/vscode/.pi/gh /tmp/pupkeep-dev \
     && chown -R vscode:vscode /home/vscode/.pi /tmp/pupkeep-dev \
     && chmod 700 /tmp/pupkeep-dev
 
+# Powerlevel10k (standalone; no Oh My Zsh required) and the shell aliases the
+# canonical seed-zsh-p10k block sources (spec 2026-12-05, R4). postCreate's
+# vendored seed-zsh-p10k.sh re-appends the source line idempotently, but the
+# image carries it so a container started without postCreate (`docker compose
+# run`) still gets the aliases.
+RUN git clone --depth=1 https://github.com/romkatv/powerlevel10k.git /home/vscode/powerlevel10k \
+    && chown -R vscode:vscode /home/vscode/powerlevel10k
+
+COPY .devcontainer/shell/aliases.zsh /home/vscode/.aliases.zsh
+
+RUN cat <<'EOF' >> /home/vscode/.zshrc
+source /home/vscode/.aliases.zsh
+EOF
+
+RUN chown vscode:vscode /home/vscode/.aliases.zsh /home/vscode/.zshrc
+
 # Stay root: every layer above installs into /usr/local or /etc, and postCreate
 # edits the *system* git config with `sudo git config --system`. Who connects is
 # devcontainer.json's `remoteUser` and Compose's `user: vscode`; that user now

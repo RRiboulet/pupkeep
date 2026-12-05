@@ -5,29 +5,49 @@
 # first build. It must not clobber `.env`, the repo's `.pi/settings.json`, the
 # pi-config volume's settings, or `~/.pupkeep`. It also must not print secrets:
 # the owner link, invite codes and provider keys never belong in build output.
+#
+# The shared setup blocks (volume prep, zsh/Powerlevel10k, theme and trust
+# merges, OSC 52 clipboard, gh config, model-catalog refresh) are vendored
+# byte-identical from the kit (my-agent-setup's .devcontainer/kit, spec
+# 2026-12-05-devcontainer-rebuild-hardening.md, R3/R4/D4) and called from here;
+# drift-check.sh hashes the vendored copies in CI. What remains in this file is
+# pupkeep-specific: the repo checkout and dev-database repair, git identity,
+# the ssh/voice template, the review-triage policy, .env, the app install and
+# tests, the tool-version gates and the baked-pi-package declaration.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
-export GH_CONFIG_DIR="${GH_CONFIG_DIR:-/home/vscode/.pi/gh}"
+# --- guarded pi-config volume preparation (canonical; runs FIRST) -----------
+# One idempotent step that must precede every write into the volume: repair
+# the volume's ownership before anything writes into it (a named volume can
+# arrive root-owned and every later write would fail EACCES under `set -e`,
+# aborting postCreate before the chown that would have fixed it), prune only
+# symlinks that readlink EXACTLY to shared-state paths (a live link or a link
+# anywhere else is never touched), then seed atomically. Nothing below may
+# write into /home/vscode/.pi before this has run.
+bash "$REPO/.devcontainer/prepare-pi-config-volume.sh" /home/vscode/.pi
 
 # /home/vscode itself belongs to vscode from the image on (the Dockerfile
 # renames the base image's uid-1000 `node` user), so VS Code can create
-# ~/.vscode-server before this script runs at all. What Docker still cannot
-# promise is the volume: a named volume is created root-owned and the copy-up
-# does not carry the mount point's ownership. Create and repair those paths
-# before pi or gh write anything; `sudo mkdir` also keeps this working if the
-# image ever stops pre-creating them.
-sudo mkdir -p "$GH_CONFIG_DIR" /tmp/pupkeep-dev
-sudo chown -R vscode:vscode /home/vscode/.pi /tmp/pupkeep-dev
+# ~/.vscode-server before this script runs at all. The volume above is the
+# canonical prep's job; these two repo-specific paths are not:
+# /tmp/pupkeep-dev is the disposable development database and the checkout is
+# a bind mount that can arrive owned by a host UID that does not match vscode,
+# which would make `npm ci` fail on node_modules. `sudo mkdir` also keeps this
+# working if the image ever stops pre-creating the directory. Only pay for the
+# recursive chown when the checkout is not already writable.
+sudo mkdir -p /tmp/pupkeep-dev
+sudo chown -R vscode:vscode /tmp/pupkeep-dev
 chmod 700 /tmp/pupkeep-dev
-# A bind mount can arrive owned by a host UID that does not match vscode, which
-# would make `npm ci` fail on node_modules. Only pay for the recursive chown
-# when the checkout is not already writable.
 if [ ! -w "$REPO" ]; then
   sudo chown -R vscode:vscode "$REPO"
 fi
+
+AGENT_DIR="${PI_CODING_AGENT_DIR:-/home/vscode/.pi/agent}"
+export AGENT_DIR
+SETTINGS="$AGENT_DIR/settings.json"
 
 # Auth and model catalogs are shared with the host and every devcontainer;
 # sessions, settings and trust remain in this container's private volume.
@@ -50,9 +70,11 @@ sudo git config --system credential.https://github.com.helper "!${GH_BIN} auth g
 sudo git config --system credential.https://gist.github.com.helper ''
 sudo git config --system credential.https://gist.github.com.helper "!${GH_BIN} auth git-credential"
 
-# --- tmux config ----------------------------------------------------------
-# used by pi and its tmux-backed subagents; enables modified Enter keys.
-cp "$REPO/.devcontainer/shell/tmux.conf" /home/vscode/.tmux.conf
+# --- zsh, Powerlevel10k and tmux (canonical block) -------------------------
+# Appends the three zsh/Powerlevel10k lines to ~/.zshrc exactly once and
+# installs this repo's shell/p10k.zsh and shell/tmux.conf (the tmux config is
+# used by pi and its tmux-backed subagents; it enables modified Enter keys).
+bash "$REPO/.devcontainer/seed-zsh-p10k.sh" "$REPO/.devcontainer"
 
 # --- ssh config for /voice -------------------------------------------------
 # ~/.ssh/config is container-local and wiped on rebuild; restore it from the
@@ -64,21 +86,6 @@ if [ -f /home/vscode/.pi/ssh/config ]; then
   chmod 600 /home/vscode/.ssh/config
 fi
 
-# --- pi configuration -----------------------------------------------------
-# Use the same kokomi theme as my-agent-setup/analytics-agent so pi looks
-# identical across projects. Select it WITHOUT clobbering the rest of the
-# user's settings: the pi-config volume persists across rebuilds.
-mkdir -p /home/vscode/.pi/agent/themes
-cp "$REPO/.devcontainer/pi/themes/kokomi-theme.json" /home/vscode/.pi/agent/themes/kokomi-theme.json
-SETTINGS=/home/vscode/.pi/agent/settings.json
-if [ -f "$SETTINGS" ] && command -v jq >/dev/null 2>&1; then
-  jq --arg t kokomi-theme '.theme = $t' "$SETTINGS" > "$SETTINGS.tmp" \
-    && mv "$SETTINGS.tmp" "$SETTINGS" \
-    || echo '{"theme": "kokomi-theme"}' > "$SETTINGS"
-else
-  echo '{"theme": "kokomi-theme"}' > "$SETTINGS"
-fi
-
 # --- review-triage policy ---
 # The policy lives on the private volume, not in the image or the clone, so a
 # fresh volume — which is what another host gets — would otherwise start from
@@ -87,7 +94,6 @@ fi
 # the container, and a rebuild must not undo their edit. Validated with jq first
 # and installed through a temp file, so a malformed template fails here instead
 # of leaving pi with a policy it cannot parse.
-AGENT_DIR="${PI_CODING_AGENT_DIR:-/home/vscode/.pi/agent}"
 REVIEW_TRIAGE="$AGENT_DIR/review-triage.json"
 if [ ! -f "$REVIEW_TRIAGE" ]; then
   if command -v jq >/dev/null 2>&1 \
@@ -101,6 +107,21 @@ if [ ! -f "$REVIEW_TRIAGE" ]; then
     exit 1
   fi
 fi
+
+# --- pi theme and project trust (canonical blocks) -------------------------
+# The theme is installed and selected WITHOUT clobbering the rest of the
+# user's settings (the pi-config volume persists across rebuilds); trust is
+# merged, never replaced, so an older volume that trusts a different path
+# still gains this repo.
+bash "$REPO/.devcontainer/merge-theme.sh" "$REPO/.devcontainer/pi/themes/kokomi-theme.json" "$AGENT_DIR"
+bash "$REPO/.devcontainer/merge-trust.sh" "$REPO" "$AGENT_DIR"
+
+# --- OSC 52 clipboard (canonical block) ------------------------------------
+# The host injects WAYLAND_DISPLAY and DISPLAY into the container, but neither
+# socket exists here. pi's clipboard helper then finds no wl-copy/xclip and
+# reports the clipboard as unavailable. The shim is installed under all three
+# names so whichever it tries works, and the outer terminal owns the clipboard.
+sudo bash "$REPO/.devcontainer/install-osc52-clipboard.sh" "$REPO/.devcontainer/shell/osc52-clipboard"
 
 # --- .env ------------------------------------------------------------------
 # Copy only when absent: a developer's local keys and overrides must survive a
@@ -233,42 +254,22 @@ jq --arg pkg "$PI_PACKAGE" '
   && mv "$SETTINGS.tmp" "$SETTINGS" \
   || { rm -f "$SETTINGS.tmp"; echo "postCreate: could not record $PI_PACKAGE in $SETTINGS" >&2; exit 1; }
 
-# --- gh and pi authentication ---------------------------------------------
-if ! gh auth status >/dev/null 2>&1; then
-  cat <<'MSG'
+# --- gh config (canonical block) -------------------------------------------
+# Creates GH_CONFIG_DIR (with the older-image default) and prints the
+# unauthenticated-gh notice. The token arrives as GH_TOKEN from the host
+# environment (`~/.config/devc/env`, sourced by devc), so every container can
+# share the credential without sharing a volume; git's credential helper is
+# configured system-wide above, so plain `git push` works in a fresh container
+# without a token in .git/config.
+bash "$REPO/.devcontainer/gh-auth-section.sh"
 
-gh is installed but not authenticated. One-time setup, in this terminal:
-
-  gh auth login --hostname github.com --git-protocol https --web
-
-The token arrives as GH_TOKEN from the host environment (`~/.config/devc/env`,
-sourced by devc), so every container can share the credential without sharing a
-volume. git's credential helper is configured system-wide in the image, so
-plain `git push` works in a fresh container without a token in .git/config.
-
-MSG
-fi
-
-# --- pi model catalogs ---
+# --- pi model catalogs (canonical block) -----------------------------------
 # The judge the policy names can be newer than the model list pi ships with, so a
 # fresh volume does not have it and the judge fails with "not in pi's catalogue"
 # until one refresh has run. A container with no network or no provider key must
-# still come up usable: hence a warning, not an exit.
-MODELS_STORE="$AGENT_DIR/models-store.json"
-# A refresh that cannot reach a provider still exits 0 and writes an empty
-# catalog, so the exit status alone does not prove the judge is reachable.
-# Confirm that the model the policy names is actually in the catalog and say so
-# when it is not: the only other symptom is triage quietly falling back to its
-# most expensive profile.
-JUDGE_PROVIDER="$(jq -r '.judge.provider // empty' "$REVIEW_TRIAGE" 2>/dev/null || true)"
-JUDGE_ID="$(jq -r '.judge.model // empty' "$REVIEW_TRIAGE" 2>/dev/null || true)"
-if ! pi update --models >/dev/null; then
-  echo "postCreate: 'pi update --models' failed; review-triage may not find its judge in the catalog (run it again once this container has network and a provider key)" >&2
-elif [ -n "$JUDGE_PROVIDER" ] && [ -n "$JUDGE_ID" ] \
-  && ! jq -e --arg p "$JUDGE_PROVIDER" --arg id "$JUDGE_ID" \
-    '((.[$p].models) // []) | any(.id == $id)' "$MODELS_STORE" >/dev/null 2>&1; then
-  echo "postCreate: the review-triage judge $JUDGE_PROVIDER/$JUDGE_ID is not in the model catalog; supply that provider's key and run 'pi update --models' in this container" >&2
-fi
+# still come up usable: hence a warning, not an exit. Passing this checkout's
+# review-triage policy adds the judge-in-catalog check.
+bash "$REPO/.devcontainer/refresh-model-catalog.sh" "$REVIEW_TRIAGE"
 
 cat <<'MSG'
 Pupkeep devcontainer ready. The server currently has only a scaffold listener:

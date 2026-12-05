@@ -134,6 +134,30 @@ grep -Fq 'for subject in pi-cli my-agent-setup; do' "$post_create" ||
 grep -Fq 'assert-agent-version-record.sh" "$subject" "$REPO/.devcontainer"' "$post_create" ||
 	fail "postCreate does not call the version-policy gate on this checkout's records"
 
+# --- postCreate runs the canonical shared blocks (spec 2026-12-05, R4) ------
+# The shared seeding logic is vendored byte-identical from the kit
+# (my-agent-setup's .devcontainer/kit; drift-check.sh hashes the copies in
+# CI). postCreate must CALL the vendored blocks instead of carrying
+# hand-rolled versions of them: a postCreate that re-rolls a block is exactly
+# the drift the kit exists to retire.
+for block in prepare-pi-config-volume.sh seed-zsh-p10k.sh merge-theme.sh \
+	merge-trust.sh install-osc52-clipboard.sh gh-auth-section.sh refresh-model-catalog.sh; do
+	[ -f "$devc/$block" ] || fail "missing vendored canonical block $devc/$block"
+	grep -Fq "$block" "$post_create" ||
+		fail "postCreate does not call the vendored canonical block $block"
+done
+
+# The guarded volume-prep step runs FIRST, before anything writes into the
+# pi-config volume: ownership repair, exact-match dangling-link pruning and
+# atomic seeding all belong to it now (D3).
+prep_line=$(grep -n 'prepare-pi-config-volume.sh" /home/vscode/.pi' "$post_create" | sed -n '1p' | cut -d: -f1)
+[ -n "$prep_line" ] ||
+	fail "postCreate does not run the canonical volume-prep step on the pi volume"
+link_line=$(grep -n 'link-shared-pi-state.sh' "$post_create" | sed -n '1p' | cut -d: -f1)
+[ -n "$link_line" ] || fail "postCreate does not link the shared pi state"
+[ "$prep_line" -lt "$link_line" ] ||
+	fail "postCreate must run prepare-pi-config-volume.sh before the first write into the pi volume"
+
 sh "$root/.devcontainer/resolve-agent-versions.test.sh"
 sh "$root/.devcontainer/assert-agent-version-record.test.sh"
 

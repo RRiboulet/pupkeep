@@ -171,6 +171,12 @@ test("the image is the Node 24 base with the recorded agent CLIs and host tools"
   assert.doesNotMatch(apt[1]!, /android|openjdk|gradle|sdkmanager/i, "no Android/JDK/Gradle belongs in this image");
 
   assert.match(dockerfile, /git config --system credential\.https:\/\/github\.com\.helper/);
+  // The shell assets the canonical seed-zsh-p10k block sources: Powerlevel10k
+  // is cloned into the home and the aliases are copied to the name the block
+  // greps for, both owned by vscode so a first-run volume copies up writable.
+  assert.match(dockerfile, /git clone --depth=1 https:\/\/github\.com\/romkatv\/powerlevel10k\.git \/home\/vscode\/powerlevel10k/);
+  assert.match(dockerfile, /COPY \.devcontainer\/shell\/aliases\.zsh \/home\/vscode\/\.aliases\.zsh/);
+  assert.match(dockerfile, /chown vscode:vscode \/home\/vscode\/\.aliases\.zsh \/home\/vscode\/\.zshrc/);
   assert.match(dockerfile, /WORKDIR \/workspace/);
 });
 
@@ -217,15 +223,24 @@ test("postCreate seeds .env, runs the suite, checks versions and declares the ba
   assert.match(script, /npm ci/);
   assert.match(script, /npm run typecheck/);
   assert.match(script, /npm test/);
-  // tmux config for pi and its tmux-backed subagents ships with the repo (tracked,
-  // not generated) and postCreate installs it into the remote user home.
-  assert.match(script, /cp .*\.devcontainer\/shell\/tmux\.conf" \/home\/vscode\/\.tmux\.conf/);
+  // tmux config for pi and its tmux-backed subagents ships with the repo
+  // (tracked, not generated); the canonical seed-zsh-p10k block installs it
+  // into the remote user home, together with the p10k config.
+  assert.match(script, /seed-zsh-p10k\.sh/);
   assert.match(script, /chmod 700 \/tmp\/pupkeep-dev/);
-  // The home belongs to vscode from the image on; only the named volume can
-  // still arrive root-owned, and that is what postCreate repairs. It must not
-  // go back to repairing the home wholesale: postCreate runs after VS Code
-  // needs ~/.vscode-server, which is how this create failed.
-  assert.match(script, /sudo chown -R vscode:vscode \/home\/vscode\/\.pi/);
+  // The home belongs to vscode from the image on. The named pi-config volume
+  // is repaired by the canonical guarded volume-prep step, which must run
+  // FIRST, before anything writes into it (spec 2026-12-05, R3/D3: ownership
+  // repair before any write, exact-match dangling-link pruning, atomic
+  // seeds). postCreate must not go back to repairing the home wholesale:
+  // postCreate runs after VS Code needs ~/.vscode-server, which is how this
+  // create failed.
+  const prepAt = script.indexOf('prepare-pi-config-volume.sh" /home/vscode/.pi');
+  assert.ok(prepAt !== -1, "postCreate must run the canonical volume-prep step on the pi volume");
+  const linkAt = script.indexOf("link-shared-pi-state.sh");
+  assert.ok(linkAt !== -1, "postCreate must link the shared pi state");
+  assert.ok(prepAt < linkAt, "the volume-prep step must run before the first write into the volume");
+  assert.doesNotMatch(script, /chown -R vscode:vscode \/home\/vscode\/\.pi/);
   assert.doesNotMatch(script, /chown -R vscode:vscode \/home\/vscode[ \t]+\/tmp/);
 
   assert.match(script, /node_major/);
@@ -260,6 +275,69 @@ test("postCreate seeds .env, runs the suite, checks versions and declares the ba
   assert.doesNotMatch(script, /pi install[^\n]*git:github\.com\/RRiboulet\/my-agent-setup/);
   assert.doesNotMatch(script, /SHARED_PACKAGE_REF/);
   assert.doesNotMatch(script, />>?\s*\.pi\/settings\.json/);
+
+  // The shared blocks are the vendored canonical copies, called rather than
+  // hand-rolled in this file (spec 2026-12-05, R4); the hash check that keeps
+  // them byte-identical is pinned in the vendored-blocks test below.
+  for (const block of [
+    "merge-theme.sh",
+    "merge-trust.sh",
+    "install-osc52-clipboard.sh",
+    "gh-auth-section.sh",
+    "refresh-model-catalog.sh",
+  ]) {
+    assert.match(script, new RegExp(block.replace(/\./g, "\\.")), `postCreate does not call the canonical ${block}`);
+  }
+});
+
+test("the shared devcontainer blocks are vendored canonical copies and drift-checked in CI", async () => {
+  // spec 2026-12-05, R4/D4: the shared seeding logic lives in the kit
+  // (my-agent-setup's .devcontainer/kit); pupkeep vendors byte-identical
+  // copies and agent-versions-pin.yml hashes them against the canonical
+  // library with the vendored drift-check.sh. This suite pins each vendored
+  // block's contract shape, so a local rewrite fails here before CI ever
+  // compares hashes — the same posture as the version-policy gate above.
+  const contracts: Array<[string, RegExp]> = [
+    [".devcontainer/prepare-pi-config-volume.sh", /<pi-config-volume-root> \[--seed <name> <src>\]\.\.*/],
+    [".devcontainer/prepare-pi-config-volume.sh", /repair\(\)/],
+    [".devcontainer/prepare-pi-config-volume.sh", /atomic_seed\(\)/],
+    [".devcontainer/prepare-pi-config-volume.sh", /\$retired_state_dir\/\$name" \| "\$shared_state_dir\/\$name"/],
+    [".devcontainer/seed-zsh-p10k.sh", /grep -qxF 'source \/home\/vscode\/\.aliases\.zsh'/],
+    [".devcontainer/seed-zsh-p10k.sh", /shell\/p10k\.zsh/],
+    [".devcontainer/seed-zsh-p10k.sh", /shell\/tmux\.conf/],
+    [".devcontainer/merge-theme.sh", /kokomi-theme\.json/],
+    [".devcontainer/merge-theme.sh", /was not valid JSON; rewriting it/],
+    [".devcontainer/merge-trust.sh", /'\. \+ \{\(\$repo\): true\}'/],
+    [".devcontainer/install-osc52-clipboard.sh", /wl-copy xclip xsel/],
+    [".devcontainer/install-osc52-clipboard.sh", /osc52-clipboard/],
+    [".devcontainer/gh-auth-section.sh", /GH_CONFIG_DIR:-\/home\/vscode\/\.pi\/gh/],
+    [".devcontainer/gh-auth-section.sh", /gh auth login --hostname github\.com --git-protocol https --web/],
+    [".devcontainer/refresh-model-catalog.sh", /pi update --models/],
+    [".devcontainer/refresh-model-catalog.sh", /is not in the model catalog/],
+    // The checker itself is vendored so CI can run the enforcement without
+    // depending on where the kit lands; it is excluded from the hash
+    // comparison by design, so its contract is pinned here instead.
+    [".devcontainer/drift-check.sh", /drift-check\.sh \[--strict\] \[--canonical <dir>\] <consumer-repo>\.\.\./],
+    [".devcontainer/drift-check.sh", /DRIFT/],
+    [".devcontainer/drift-check.sh", /\*\.test\.sh \| drift-check\.sh\) continue/],
+    // The poisoned-volume suite is vendored with the step it tests and run by
+    // CI offline; it reports the root-owned cases it cannot exercise.
+    [".devcontainer/prepare-pi-config-volume.test.sh", /poisoned/],
+    [".devcontainer/prepare-pi-config-volume.test.sh", /sudo -n true/],
+  ];
+  for (const [path, pattern] of contracts) {
+    const content = await read(path);
+    assert.match(content, pattern, `${path} drifted from its canonical contract`);
+  }
+
+  const workflow = await read(".github/workflows/agent-versions-pin.yml");
+  assert.match(workflow, /repository: RRiboulet\/my-agent-setup/, "CI must check out the canonical kit");
+  assert.match(
+    workflow,
+    /drift-check\.sh --strict --canonical canonical-kit\/\.devcontainer\/kit \./,
+    "CI must enforce the vendored blocks against the canonical kit",
+  );
+  assert.match(workflow, /prepare-pi-config-volume\.test\.sh/, "CI must run the vendored volume-prep suite");
 });
 
 test("the hosted build resolves the agent version records before devcontainers/ci builds", async () => {
