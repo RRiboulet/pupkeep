@@ -1,11 +1,9 @@
 #!/bin/sh
-# Offline behaviour tests for resolve-agent-versions.sh. Fake npm, curl and
-# git keep the suite independent of the registries' release schedules and of
-# network availability: "latest" runs hit the fakes (exercising the recorded
-# query plumbing, including the PyPI JSON parse), while the exact-pin run
-# leaves every fake failing, so any network call would fail the run and prove
-# the pin went online. The resolver parses PyPI JSON with sed, so the suite
-# needs no python either.
+# Offline behaviour tests for resolve-agent-versions.sh. Fake npm and git keep
+# the suite independent of the registries' release schedules and of network
+# availability: "latest" runs hit the fakes (exercising the recorded query
+# plumbing), while the exact-pin run leaves every fake failing, so any network
+# call would fail the run and prove the pin went offline.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -54,37 +52,22 @@ fail) exit 1 ;;
 esac
 EOF
 
-# Fake curl: PyPI's package document, minified with the "version" key exactly
-# once - the same shape the real API serves, so the sed extraction runs for
-# real. The releases section uses 3.1.5 as a key, which a naive parse would
-# confuse with the version value.
-cat > "$tmp/bin/curl" <<'EOF'
-#!/bin/sh
-case "${FAKE_CURL_MODE:-ok}" in
-ok) printf '%s' '{"info":{"author":"Mistral AI","version":"3.1.5"},"releases":{"3.1.5":[]}}' ;;
-fail) exit 1 ;;
-*) exit 2 ;;
-esac
-EOF
-
-chmod +x "$tmp/bin/git" "$tmp/bin/npm" "$tmp/bin/curl"
+chmod +x "$tmp/bin/git" "$tmp/bin/npm"
 
 # Every run goes through run/resolved, so the fakes and the record paths stay
 # in one place. Modes default to healthy; a case overrides what it breaks.
 git_mode=tags
 npm_mode=ok
-curl_mode=ok
 
 run() {
 	PATH="$tmp/bin:$PATH" FAKE_GIT_MODE="$git_mode" FAKE_NPM_MODE="$npm_mode" \
-		FAKE_CURL_MODE="$curl_mode" sh "$resolver"
+		sh "$resolver"
 }
 
 version() { printf '%s\n' "$1" > "$tmp/repo/.devcontainer/$2.version"; }
 resolved() { cat "$tmp/repo/.devcontainer/$1.resolved"; }
 all_latest() {
 	version latest pi-cli
-	version latest mistral-vibe
 	version latest my-agent-setup
 }
 
@@ -95,15 +78,11 @@ expect_fail() {
 	fi
 }
 
-# 1. "latest" resolves and records all three, reporting each line.
+# 1. "latest" resolves and records both, reporting each line.
 all_latest
 report=$(run)
 printf '%s\n' "$report" | grep -q '^pi-cli: latest -> 1.7.0$' || {
 	echo 'the pi CLI latest resolution was not reported' >&2
-	exit 1
-}
-printf '%s\n' "$report" | grep -q '^mistral-vibe: latest -> 3.1.5$' || {
-	echo 'the mistral-vibe latest resolution was not reported' >&2
 	exit 1
 }
 printf '%s\n' "$report" | grep -q '^my-agent-setup: latest -> v9.1.0$' || {
@@ -114,10 +93,6 @@ printf '%s\n' "$report" | grep -q '^my-agent-setup: latest -> v9.1.0$' || {
 	echo 'pi-cli.resolved does not record the npm resolution' >&2
 	exit 1
 }
-[ "$(resolved mistral-vibe)" = 3.1.5 ] || {
-	echo 'mistral-vibe.resolved does not record the PyPI resolution' >&2
-	exit 1
-}
 [ "$(resolved my-agent-setup)" = v9.1.0 ] || {
 	echo 'my-agent-setup.resolved does not record the newest stable tag' >&2
 	exit 1
@@ -126,33 +101,28 @@ printf '%s\n' "$report" | grep -q '^my-agent-setup: latest -> v9.1.0$' || {
 # 2. Exact pins stay offline and deterministic: every network tool is present
 # but failing, so a single online call would fail the run.
 version 1.7.0 pi-cli
-version 3.1.5 mistral-vibe
 version v1.2.3 my-agent-setup
-git_mode=fail npm_mode=fail curl_mode=fail
+git_mode=fail npm_mode=fail
 run >/dev/null
 [ "$(resolved pi-cli)" = 1.7.0 ] || {
 	echo 'an exact pi CLI pin did not stay offline and deterministic' >&2
-	exit 1
-}
-[ "$(resolved mistral-vibe)" = 3.1.5 ] || {
-	echo 'an exact mistral-vibe pin did not stay offline and deterministic' >&2
 	exit 1
 }
 [ "$(resolved my-agent-setup)" = v1.2.3 ] || {
 	echo 'an exact my-agent-setup pin did not stay offline and deterministic' >&2
 	exit 1
 }
-git_mode=tags npm_mode=ok curl_mode=ok
+git_mode=tags npm_mode=ok
 
 # 3. Idempotency: a second identical "latest" run rewrites byte-identical
 # records, overwriting rather than appending.
 all_latest
 run >/dev/null
-for subject in pi-cli mistral-vibe my-agent-setup; do
+for subject in pi-cli my-agent-setup; do
 	cp "$tmp/repo/.devcontainer/$subject.resolved" "$tmp/first-$subject"
 done
 run >/dev/null
-for subject in pi-cli mistral-vibe my-agent-setup; do
+for subject in pi-cli my-agent-setup; do
 	cmp -s "$tmp/first-$subject" "$tmp/repo/.devcontainer/$subject.resolved" || {
 		echo "a re-run changed the $subject record" >&2
 		exit 1
@@ -167,10 +137,6 @@ grep -q 'pi-cli.version' "$tmp/err" || {
 	echo 'the failure did not name the offending version file' >&2
 	exit 1
 }
-
-all_latest
-version 3.1 mistral-vibe
-expect_fail 'a malformed semver pin'
 
 all_latest
 version v1.2 my-agent-setup
@@ -218,20 +184,11 @@ expect_fail 'a junk value from the npm registry'
 npm_mode=ok
 
 all_latest
-curl_mode=fail
-expect_fail 'an unreachable PyPI document'
-curl_mode=ok
-
-all_latest
 version v1.2 my-agent-setup
 npm_mode=moved
-expect_fail 'a malformed pin after two subjects already staged'
+expect_fail 'a malformed pin after one subject already staged'
 [ "$(resolved pi-cli)" = 1.7.0 ] || {
 	echo 'a failed run clobbered the pi-cli record' >&2
-	exit 1
-}
-[ "$(resolved mistral-vibe)" = 3.1.5 ] || {
-	echo 'a failed run clobbered the mistral-vibe record' >&2
 	exit 1
 }
 [ "$(resolved my-agent-setup)" = v9.1.0 ] || {

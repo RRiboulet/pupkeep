@@ -3,7 +3,7 @@
 # canonical resolve/version kit, alongside resolve-agent-versions.sh.
 #
 # Usage: assert-agent-version-record.sh <subject> <dir>
-#   <subject>  the record's subject, e.g. pi-cli, mistral-vibe, my-agent-setup
+#   <subject>  the record's subject, e.g. pi-cli, my-agent-setup
 #   <dir>      the directory holding <subject>.version and <subject>.resolved
 #
 # <subject>.version is the policy: "latest" or an exact pin.
@@ -19,8 +19,8 @@
 #
 # The Dockerfile's install layers run this on each copied version + record
 # pair before installing from it, and postCreate.sh runs it on the checkout's
-# records before seeding, so a drifted policy fails the build or the container
-# start instead of silently producing a mixed-release setup.
+# records, so a drifted policy fails the build or the container start instead
+# of silently producing a drifted setup.
 #
 # Like the resolver, this is POSIX sh with no dependencies beyond tr, and
 # whitespace around the token is tolerated (a trailing newline, a CRLF
